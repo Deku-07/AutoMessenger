@@ -1,6 +1,6 @@
 [package]
 name = "auto-messenger"
-version = "1.1.0"
+version = "1.1.1"
 description = "Cross-platform scheduled message dispatcher"
 authors = ["AutoMessenger"]
 edition = "2021"

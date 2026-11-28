@@ -19,6 +19,10 @@ const CHROME_USER_AGENT: &str =
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
 
 #[cfg(desktop)]
+const GMAIL_CLOSE_GUARD_JS: &str =
+    "try { window.close = function() { console.log('[AutoMessenger] Prevented window.close() from killing WebView2 session'); window.location.href = 'https://mail.google.com/mail/u/0/#inbox'; }; } catch(e){}";
+
+#[cfg(desktop)]
 fn portal_url(platform: &str) -> Result<(&'static str, &'static str), String> {
     match platform {
         "whatsapp" => Ok(("WhatsApp Web", "https://web.whatsapp.com")),
@@ -75,6 +79,9 @@ pub async fn open_platform_login(app: AppHandle, platform: String) -> Result<Str
                 .build()
                 .map_err(|e| e.to_string())?;
 
+            if platform == "gmail" {
+                let _ = window.eval(GMAIL_CLOSE_GUARD_JS);
+            }
             let _ = window.show();
             let _ = window.set_focus();
             Ok::<String, String>(label)
@@ -117,8 +124,14 @@ pub async fn check_session_status(app: AppHandle, platform: String) -> Result<bo
     {
         let label = format!("session-{}", platform);
         if let Some(win) = app.get_webview_window(&label) {
+            if win.eval("1+1").is_err() {
+                return Ok(false);
+            }
             if let Ok(current_url) = win.url() {
                 let s = current_url.as_str().to_lowercase();
+                if s.is_empty() || s == "about:blank" {
+                    return Ok(false);
+                }
                 let on_login_wall = s.contains("/login")
                     || s.contains("/accounts/login")
                     || s.contains("/i/flow/login")
@@ -158,45 +171,85 @@ pub async fn dispatch_dom_message(
 
         tauri::async_runtime::spawn_blocking(move || {
             let mut same_active_chat = false;
+            let mut in_gmail_inbox = false;
             let window = if let Some(existing) = app.get_webview_window(&label) {
-                let on_login_wall = existing
-                    .url()
-                    .map(|u| {
-                        let s = u.as_str().to_lowercase();
-                        s.contains("/login")
-                            || s.contains("/accounts/login")
-                            || s.contains("/i/flow/login")
-                            || s.contains("accounts.google.com")
-                            || s.contains("servicelogin")
-                            || s.contains("/products/gmail")
-                    })
-                    .unwrap_or(true);
+                let is_alive = existing.eval("1+1").is_ok();
+                let current_url = existing.url().map(|u| u.to_string()).unwrap_or_default();
+                let is_blank_or_dead =
+                    !is_alive || current_url.is_empty() || current_url == "about:blank";
 
-                if !on_login_wall && platform != "gmail" && platform != "youtube" {
-                    if let Ok(map) = last_recipient_map().lock() {
-                        if map.get(&platform).map(|r| r == &normalized_recipient).unwrap_or(false) {
-                            same_active_chat = true;
+                if is_blank_or_dead {
+                    destroy_existing_session_window(&app, &label);
+                    let recreated =
+                        WebviewWindowBuilder::new(&app, &label, WebviewUrl::External(parsed_url))
+                            .title(format!("Auto Messenger · {} Session", title))
+                            .inner_size(1060.0, 760.0)
+                            .min_inner_size(720.0, 520.0)
+                            .center()
+                            .background_color(Color(12, 16, 23, 255))
+                            .user_agent(CHROME_USER_AGENT)
+                            .devtools(true)
+                            .build()
+                            .map_err(|e| e.to_string())?;
+                    if platform == "gmail" {
+                        let _ = recreated.eval(GMAIL_CLOSE_GUARD_JS);
+                    }
+                    let _ = recreated.show();
+                    recreated
+                } else {
+                    let s = current_url.to_lowercase();
+                    let on_login_wall = s.contains("/login")
+                        || s.contains("/accounts/login")
+                        || s.contains("/i/flow/login")
+                        || s.contains("accounts.google.com")
+                        || s.contains("servicelogin")
+                        || s.contains("/products/gmail");
+
+                    if platform == "gmail" {
+                        let _ = existing.eval(GMAIL_CLOSE_GUARD_JS);
+                    }
+
+                    if platform == "gmail"
+                        && !on_login_wall
+                        && s.contains("mail.google.com/mail")
+                        && s.contains("#inbox")
+                    {
+                        in_gmail_inbox = true;
+                        same_active_chat = true;
+                    } else if !on_login_wall && platform != "gmail" && platform != "youtube" {
+                        if let Ok(map) = last_recipient_map().lock() {
+                            if map.get(&platform).map(|r| r == &normalized_recipient).unwrap_or(false) {
+                                same_active_chat = true;
+                            }
                         }
                     }
-                }
 
-                if !same_active_chat {
-                    let _ = existing.navigate(parsed_url);
+                    if !same_active_chat {
+                        let _ = existing.navigate(parsed_url);
+                        if platform == "gmail" {
+                            let _ = existing.eval(GMAIL_CLOSE_GUARD_JS);
+                        }
+                    }
+                    let _ = existing.unminimize();
+                    let _ = existing.show();
+                    existing
                 }
-                let _ = existing.unminimize();
-                let _ = existing.show();
-                existing
             } else {
-                WebviewWindowBuilder::new(&app, &label, WebviewUrl::External(parsed_url))
-                    .title(format!("Auto Messenger · {} Session", title))
-                    .inner_size(1060.0, 760.0)
-                    .min_inner_size(720.0, 520.0)
-                    .center()
-                    .background_color(Color(12, 16, 23, 255))
-                    .user_agent(CHROME_USER_AGENT)
-                    .devtools(true)
-                    .build()
-                    .map_err(|e| e.to_string())?
+                let created =
+                    WebviewWindowBuilder::new(&app, &label, WebviewUrl::External(parsed_url))
+                        .title(format!("Auto Messenger · {} Session", title))
+                        .inner_size(1060.0, 760.0)
+                        .min_inner_size(720.0, 520.0)
+                        .center()
+                        .background_color(Color(12, 16, 23, 255))
+                        .user_agent(CHROME_USER_AGENT)
+                        .devtools(true)
+                        .build()
+                        .map_err(|e| e.to_string())?;
+                if platform == "gmail" {
+                    let _ = created.eval(GMAIL_CLOSE_GUARD_JS);
+                }
+                created
             };
 
             if let Ok(mut map) = last_recipient_map().lock() {
@@ -208,10 +261,14 @@ pub async fn dispatch_dom_message(
                     let _ = window.eval(
                         "if (document.title === '__AUTOMSG_REPLIED__') { document.title = 'Auto Messenger'; }",
                     );
-                    let settle_loops = if same_active_chat {
+                    let settle_loops = if same_active_chat && !in_gmail_inbox {
                         std::thread::sleep(Duration::from_millis(120));
                         window.eval(&js).map_err(|e| e.to_string())?;
                         2
+                    } else if in_gmail_inbox {
+                        std::thread::sleep(Duration::from_millis(200));
+                        window.eval(&js).map_err(|e| e.to_string())?;
+                        12
                     } else {
                         std::thread::sleep(Duration::from_millis(2600));
                         window.eval(&js).map_err(|e| e.to_string())?;

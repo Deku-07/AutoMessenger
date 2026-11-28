@@ -1,6 +1,7 @@
 import type { PlatformType } from '../../../types';
 
 export const REPLIED_SENTINEL = '__AUTOMSG_REPLIED__';
+export const GMAIL_INBOX_URL = 'https://mail.google.com/mail/u/0/#inbox';
 
 export interface DomAutomationSpec {
   platform?: PlatformType;
@@ -12,6 +13,7 @@ export interface DomAutomationSpec {
   composerSelectors: string[];
   sendButtonSelectors: string[];
   deliveryConfirmSelectors?: string[];
+  postSendRedirectUrl?: string;
   preComposerClickText?: string;
   ctrlEnterToSend?: boolean;
   scrollBeforeLocateY?: number;
@@ -21,6 +23,49 @@ export interface DomAutomationSpec {
   checkReplyBeforeSend?: boolean;
   jobCreatedAt?: number;
   hasSentPriorRun?: boolean;
+}
+
+/**
+ * Neutralizes `window.close()` inside embedded webviews so popup compose flows (like Gmail `?view=cm`)
+ * cannot terminate the underlying WebView2 `CoreWebView2` renderer process, redirecting to `#inbox` instead.
+ */
+export function installWindowCloseGuard(
+  win: {
+    close?: () => void;
+    location?: {
+      hostname?: string;
+      hash?: string;
+      href?: string;
+      replace?: (url: string) => void;
+    };
+  },
+  platform?: PlatformType,
+): void {
+  try {
+    win.close = function () {
+      console.log('[AutoMessenger] Prevented window.close() from killing WebView2 session');
+      const host = win.location?.hostname ?? '';
+      if (platform === 'gmail' || host.includes('mail.google.com')) {
+        try {
+          if (typeof win.location?.replace === 'function') {
+            win.location.replace(GMAIL_INBOX_URL);
+          } else if (win.location) {
+            win.location.href = GMAIL_INBOX_URL;
+          }
+        } catch {
+          /* ignore navigation errors */
+        }
+      }
+    };
+  } catch {
+    /* ignore frozen window object */
+  }
+}
+
+/** Evaluates whether an existing session webview is unresponsive or stuck on a blank screen. */
+export function isWebviewBlankOrDead(probe: { evalOk: boolean; currentUrl: string }): boolean {
+  const trimmed = probe.currentUrl.trim();
+  return !probe.evalOk || trimmed.length === 0 || trimmed === 'about:blank';
 }
 
 /**
@@ -274,6 +319,18 @@ export function buildWebviewDomScript(spec: DomAutomationSpec): string {
   const payload = JSON.stringify(spec);
   return `(async () => {
     const spec = ${payload};
+    // Intercept and neutralize Gmail popup window.close() so CoreWebView2 is never killed
+    try {
+      window.close = function() {
+        console.log('[AutoMessenger] Prevented window.close() from killing WebView2 session');
+        if (spec.platform === 'gmail' || (window.location && String(window.location.hostname || '').includes('mail.google.com'))) {
+          try {
+            window.location.replace('https://mail.google.com/mail/u/0/#inbox');
+          } catch {}
+        }
+      };
+    } catch (e) {}
+
     const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     const queryOne = (s) => {
       const cm = /^(.*):contains\\(["']([^"']+)["']\\)$/.exec(s);
@@ -316,7 +373,10 @@ export function buildWebviewDomScript(spec: DomAutomationSpec): string {
 
     const hasIncomingReply = () => {
       if (!spec.checkReplyBeforeSend) return false;
-      const gmailItems = Array.from(document.querySelectorAll('div[role="listitem"], div[data-message-id], div[data-legacy-message-id]'));
+      const onGmailInboxList = spec.platform === 'gmail' && window.location && String(window.location.hash || '').startsWith('#inbox') && !document.querySelector('[data-message-id], [data-legacy-message-id]');
+      const gmailItems = onGmailInboxList
+        ? []
+        : Array.from(document.querySelectorAll('div[role="listitem"], div[data-message-id], div[data-legacy-message-id]'));
       if (gmailItems.length > 0) {
         const lastItem = gmailItems[gmailItems.length - 1];
         if (lastItem.getAttribute('data-incoming') === 'true') return true;
@@ -397,12 +457,13 @@ export function buildWebviewDomScript(spec: DomAutomationSpec): string {
       } else if (composer) {
         break;
       }
-      if (!composer && !clickedPre && (attempt >= 2 || spec.platform === 'youtube')) {
+      const inGmailInbox = spec.platform === 'gmail' && window.location && String(window.location.hash || '').startsWith('#inbox');
+      if (!composer && !clickedPre && (attempt >= 2 || spec.platform === 'youtube' || inGmailInbox)) {
         const composeBtn = find(spec.composeButtonSelectors || []);
         if (composeBtn) {
           composeBtn.click();
           clickedPre = true;
-        } else if (spec.preComposerClickText && attempt >= 4) {
+        } else if (spec.preComposerClickText && (attempt >= 4 || inGmailInbox)) {
           const candidates = document.querySelectorAll('div[role="button"], button');
           for (const c of candidates) {
             if ((c.textContent || '').trim() === spec.preComposerClickText) {
@@ -428,24 +489,77 @@ export function buildWebviewDomScript(spec: DomAutomationSpec): string {
       return { status: 'REPLIED' };
     }
 
-    const fillField = (selectors, val) => {
+    const fillField = async (selectors, val, isRecipientChip = false) => {
       if (!selectors || !val) return;
+      if (isRecipientChip && spec.platform === 'gmail') {
+        const qs = window.location ? String(window.location.search || '') : '';
+        if (qs.includes('view=cm') && qs.includes('to=')) return;
+        const lowerVal = val.trim().toLowerCase();
+        const existingChip = document.querySelector('[data-hovercard-id], span[email]');
+        if (existingChip) {
+          const chipMail = (existingChip.getAttribute('email') || existingChip.getAttribute('data-hovercard-id') || '').trim().toLowerCase();
+          if (chipMail === lowerVal) return;
+        }
+      }
       const f = find(selectors);
       if (!f) return;
       if (typeof f.value === 'string') {
         if (!f.value.trim()) {
+          f.focus();
           f.value = val;
           f.dispatchEvent(new Event('input', { bubbles: true }));
           f.dispatchEvent(new Event('change', { bubbles: true }));
+          if (isRecipientChip) {
+            f.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', keyCode: 13, bubbles: true }));
+            f.blur();
+            await sleep(120);
+          }
         }
       } else if (!(f.textContent || '').trim()) {
         f.focus();
         document.execCommand('selectAll', false);
         document.execCommand('insertText', false, val);
+        if (isRecipientChip) {
+          f.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', keyCode: 13, bubbles: true }));
+          await sleep(120);
+        }
       }
     };
-    fillField(spec.toSelectors, spec.recipient);
-    fillField(spec.subjectSelectors, spec.subject);
+    await fillField(spec.toSelectors, spec.recipient, true);
+    await fillField(spec.subjectSelectors, spec.subject, false);
+
+    const awaitGmailConfirmationAndInbox = async () => {
+      if (spec.platform !== 'gmail') return;
+      const confirmList = Array.isArray(spec.deliveryConfirmSelectors) && spec.deliveryConfirmSelectors.length > 0
+        ? spec.deliveryConfirmSelectors
+        : ['div[role="alert"]', 'div[aria-live="assertive"]', '.bAp', '.vh'];
+      const deadline = Date.now() + 3000;
+      while (Date.now() < deadline) {
+        await sleep(150);
+        let sentConfirmed = false;
+        for (const sel of confirmList) {
+          try {
+            const alerts = document.querySelectorAll(sel);
+            for (const a of alerts) {
+              const txt = (a.textContent || '').toLowerCase();
+              if (txt.includes('message sent') || (txt.includes('sent') && !txt.includes('sending'))) {
+                sentConfirmed = true;
+                break;
+              }
+            }
+          } catch {}
+          if (sentConfirmed) break;
+        }
+        if (sentConfirmed) break;
+      }
+      try {
+        const redirectTarget = spec.postSendRedirectUrl || 'https://mail.google.com/mail/u/0/#inbox';
+        const curHash = window.location ? String(window.location.hash || '') : '';
+        if (!curHash.startsWith('#inbox') && window.location && typeof window.location.replace === 'function') {
+          window.location.replace(redirectTarget);
+        }
+      } catch {}
+    };
 
     if (composer) {
       const prefilled = (composer.textContent || '').trim();
@@ -475,6 +589,7 @@ export function buildWebviewDomScript(spec: DomAutomationSpec): string {
         document.execCommand('delete', false);
         composer.textContent = '';
       }
+      await awaitGmailConfirmationAndInbox();
       return 'sent_via_button';
     }
     if (composer) {
@@ -487,6 +602,7 @@ export function buildWebviewDomScript(spec: DomAutomationSpec): string {
         document.execCommand('delete', false);
         composer.textContent = '';
       }
+      await awaitGmailConfirmationAndInbox();
       return useCtrlMeta ? 'sent_via_ctrl_enter' : 'sent_via_enter';
     }
     throw new Error('Composer element not found — confirm WebView session is logged in');

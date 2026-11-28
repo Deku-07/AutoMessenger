@@ -27,9 +27,12 @@ const { PLATFORM_WEB_PORTALS, buildDeepLinkUrl } = await import(
   '../core/adapters/web/BrowserBridge.ts'
 );
 const {
+  GMAIL_INBOX_URL,
   buildWebviewDomScript,
   detectInboundReplyInDocument,
   executeDomDispatchOnDocument,
+  installWindowCloseGuard,
+  isWebviewBlankOrDead,
 } = await import('../core/adapters/web/domScripts.ts');
 const { RecipientDirectory, normalizeRecipientHandle } = await import(
   '../core/recipients/RecipientDirectory.ts'
@@ -190,21 +193,40 @@ describe('Gmail Platform: RFC 5322 Validation, Compose URL, DOM Automation & Ema
 
     expect(spec.composeButtonSelectors).toEqual([
       'div[gh="cm"]',
+      'div[role="button"][gh="cm"]',
       'div[role="button"]:has(span):contains("Compose")',
     ]);
-    expect(spec.toSelectors).toEqual(['input[name="to"]', 'div[role="combobox"][aria-label*="To"]']);
+    expect(spec.toSelectors).toEqual([
+      'input[aria-label*="To recipients"]',
+      'input[peoplekit-id]',
+      'input[name="to"]',
+      'textarea[name="to"]',
+      'div[name="to"] input',
+      'div[role="combobox"][aria-label*="To"]',
+    ]);
     expect(spec.subjectSelectors).toEqual([
       'input[name="subjectbox"]',
+      'input[aria-label="Subject"]',
       'input[placeholder*="Subject"]',
     ]);
     expect(spec.composerSelectors).toEqual([
       'div[aria-label="Message Body"][role="textbox"]',
+      'div[aria-label*="Message Body"][contenteditable="true"]',
+      'div[g_editable="true"][role="textbox"]',
       'div[contenteditable="true"][role="textbox"]',
     ]);
     expect(spec.sendButtonSelectors).toEqual([
       'div[role="button"][data-tooltip*="Send"]',
       '[data-tooltip*="Send (Ctrl-Enter)"]',
+      'div[role="button"][aria-label*="Send"]',
     ]);
+    expect(spec.deliveryConfirmSelectors).toEqual([
+      'div[role="alert"]',
+      'div[aria-live="assertive"]',
+      '.bAp',
+      '.vh',
+    ]);
+    expect(spec.postSendRedirectUrl).toBe(GMAIL_INBOX_URL);
     expect(spec.ctrlEnterToSend).toBe(true);
 
     const script = buildWebviewDomScript(spec);
@@ -380,5 +402,157 @@ describe('Gmail Platform: RFC 5322 Validation, Compose URL, DOM Automation & Ema
     });
     expect(bulkDrafts[0]?.subject).toBe('Hello a@one.io');
     expect(bulkDrafts[1]?.subject).toBe('Hello b@two.io');
+  });
+
+  it('neutralizes window.close(), confirms "Message sent" snackbar, and redirects popup compose to #inbox', async () => {
+    const gmail = EmbeddedWebAdapterRegistry.gmail;
+    const { spec } = gmail.buildDomSpec(
+      'contact@example.com',
+      'Hello from popup compose',
+      'Popup Subject',
+    );
+
+    // 1. Direct unit check of installWindowCloseGuard
+    let windowKilled = false;
+    let replacedUrl = '';
+    const mockWin = {
+      close: () => {
+        windowKilled = true;
+      },
+      location: {
+        hostname: 'mail.google.com',
+        search: '?view=cm&fs=1&to=contact%40example.com',
+        hash: '',
+        href: 'https://mail.google.com/mail/u/0/?view=cm&fs=1',
+        replace: (nextUrl: string) => {
+          replacedUrl = nextUrl;
+          mockWin.location.hash = '#inbox';
+        },
+      },
+    };
+
+    installWindowCloseGuard(mockWin, 'gmail');
+    mockWin.close();
+    expect(windowKilled).toBe(false);
+    expect(replacedUrl).toBe('https://mail.google.com/mail/u/0/#inbox');
+
+    // 2. Execute generated WebView2 DOM script end-to-end:
+    //    verifies top-of-script window.close interception + "Message sent" alert wait + #inbox redirect
+    let rawCloseCalled = false;
+    const redirectedUrls: string[] = [];
+    const runtimeWin = {
+      close: () => {
+        rawCloseCalled = true;
+      },
+      location: {
+        hostname: 'mail.google.com',
+        search: '?view=cm&fs=1&to=contact%40example.com',
+        hash: '',
+        replace: (u: string) => {
+          redirectedUrls.push(u);
+          runtimeWin.location.hash = '#inbox';
+        },
+      },
+    };
+
+    const composerEl = {
+      textContent: 'Hello from popup compose',
+      focus: vi.fn(),
+      closest: () => null,
+    };
+    const sendBtnEl = {
+      focus: vi.fn(),
+      click: vi.fn(() => {
+        // Simulate Gmail popup attempting window.close() right as Send completes
+        runtimeWin.close();
+      }),
+      closest: () => null,
+    };
+    const sentSnackbar = { textContent: 'Message sent' };
+
+    const runtimeDoc = {
+      title: 'Gmail',
+      querySelector: (sel: string) => {
+        if (sel === 'div[aria-label="Message Body"][role="textbox"]') return composerEl;
+        if (sel === 'div[role="button"][data-tooltip*="Send"]') return sendBtnEl;
+        return null;
+      },
+      querySelectorAll: (sel: string) => {
+        if (sel === 'div[role="alert"]') return [sentSnackbar];
+        return [];
+      },
+      execCommand: vi.fn(() => true),
+    };
+
+    const scriptCode = buildWebviewDomScript(spec);
+    expect(scriptCode).toContain('Prevented window.close() from killing WebView2 session');
+    expect(scriptCode).toContain("window.location.replace('https://mail.google.com/mail/u/0/#inbox')");
+
+    const runner = new Function('window', 'document', `return ${scriptCode};`) as (
+      w: typeof runtimeWin,
+      d: typeof runtimeDoc,
+    ) => Promise<string>;
+    const outcome = await runner(runtimeWin, runtimeDoc);
+
+    expect(outcome).toBe('sent_via_button');
+    expect(rawCloseCalled).toBe(false);
+    expect(sendBtnEl.click).toHaveBeenCalledTimes(1);
+    expect(redirectedUrls).toContain('https://mail.google.com/mail/u/0/#inbox');
+  });
+
+  it('detects dead/blank WebViews for clean recreation in session.rs and supports #inbox in-app compose', () => {
+    // 1. Behavioral verification of dead/blank WebView probe states
+    expect(isWebviewBlankOrDead({ evalOk: false, currentUrl: 'https://mail.google.com/mail/u/0/#inbox' })).toBe(
+      true,
+    );
+    expect(isWebviewBlankOrDead({ evalOk: true, currentUrl: '' })).toBe(true);
+    expect(isWebviewBlankOrDead({ evalOk: true, currentUrl: 'about:blank' })).toBe(true);
+    expect(isWebviewBlankOrDead({ evalOk: true, currentUrl: 'https://mail.google.com/mail/u/0/#inbox' })).toBe(
+      false,
+    );
+
+    // 2. Verify session.rs implements dead-webview eval("1+1") probe, destroy + clean recreation, and #inbox reuse
+    const root = process.cwd();
+    const sessionRs = readFileSync(`${root}/src-tauri/src/session.rs`).toString('utf8');
+    expect(sessionRs).toContain('existing.eval("1+1").is_ok()');
+    expect(sessionRs).toContain('current_url.is_empty() || current_url == "about:blank"');
+    expect(sessionRs).toContain('if is_blank_or_dead');
+    expect(sessionRs).toContain('destroy_existing_session_window(&app, &label)');
+    expect(sessionRs).toContain('GMAIL_CLOSE_GUARD_JS');
+    expect(sessionRs).toContain('s.contains("#inbox")');
+
+    // 3. Verify #inbox in-app compose flow clicks `div[gh="cm"]` and populates PeopleKit To/Subject/Body
+    const gmail = EmbeddedWebAdapterRegistry.gmail;
+    const { spec } = gmail.buildDomSpec('inbox-peer@example.com', 'Inline compose body', 'Inline Subject');
+
+    const ghComposeBtn = new MockElement({ textContent: 'Compose' });
+    const peopleKitTo = new MockElement();
+    const inboxSubject = new MockElement();
+    const inboxBody = new MockElement();
+    const inboxSend = new MockElement();
+    let inlineModalOpen = false;
+    ghComposeBtn.addEventListener('click', () => {
+      inlineModalOpen = true;
+    });
+
+    const inboxDoc = {
+      querySelector: (sel: string) => {
+        if (sel === 'div[gh="cm"]') return ghComposeBtn;
+        if (!inlineModalOpen) return null;
+        if (sel === 'input[aria-label*="To recipients"]') return peopleKitTo;
+        if (sel === 'input[name="subjectbox"]') return inboxSubject;
+        if (sel === 'div[aria-label="Message Body"][role="textbox"]') return inboxBody;
+        if (sel === 'div[role="button"][data-tooltip*="Send"]') return inboxSend;
+        return null;
+      },
+    } as unknown as Document;
+
+    const inboxRes = executeDomDispatchOnDocument(inboxDoc, spec);
+    expect(inboxRes).toEqual({ dispatched: true, method: 'button' });
+    expect(inlineModalOpen).toBe(true);
+    expect(peopleKitTo.value).toBe('inbox-peer@example.com');
+    expect(inboxSubject.value).toBe('Inline Subject');
+    expect(inboxBody.textContent).toBe('Inline compose body');
+    expect(inboxSend.events.map((e) => e.type)).toContain('click');
   });
 });

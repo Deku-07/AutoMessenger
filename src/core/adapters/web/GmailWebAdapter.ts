@@ -7,7 +7,11 @@ import type {
 } from '../../../types';
 import { drainSimulatedReplies, sendFailure } from '../real/shared.ts';
 import { BrowserBridge, WebSessionStore, isTauriDesktop } from './BrowserBridge.ts';
-import { buildWebviewDomScript, type DomAutomationSpec } from './domScripts.ts';
+import {
+  GMAIL_INBOX_URL,
+  buildWebviewDomScript,
+  type DomAutomationSpec,
+} from './domScripts.ts';
 
 const RFC5322_LOCAL_ATOM_RE =
   /^[a-zA-Z0-9!#$%&'*+/=?^_`{|}~-]+(?:\.[a-zA-Z0-9!#$%&'*+/=?^_`{|}~-]+)*$/;
@@ -58,24 +62,40 @@ export class GmailWebAdapter implements IMessengerAdapter {
         subject: cleanSubject,
         composeButtonSelectors: [
           'div[gh="cm"]',
+          'div[role="button"][gh="cm"]',
           'div[role="button"]:has(span):contains("Compose")',
         ],
         toSelectors: [
+          'input[aria-label*="To recipients"]',
+          'input[peoplekit-id]',
           'input[name="to"]',
+          'textarea[name="to"]',
+          'div[name="to"] input',
           'div[role="combobox"][aria-label*="To"]',
         ],
         subjectSelectors: [
           'input[name="subjectbox"]',
+          'input[aria-label="Subject"]',
           'input[placeholder*="Subject"]',
         ],
         composerSelectors: [
           'div[aria-label="Message Body"][role="textbox"]',
+          'div[aria-label*="Message Body"][contenteditable="true"]',
+          'div[g_editable="true"][role="textbox"]',
           'div[contenteditable="true"][role="textbox"]',
         ],
         sendButtonSelectors: [
           'div[role="button"][data-tooltip*="Send"]',
           '[data-tooltip*="Send (Ctrl-Enter)"]',
+          'div[role="button"][aria-label*="Send"]',
         ],
+        deliveryConfirmSelectors: [
+          'div[role="alert"]',
+          'div[aria-live="assertive"]',
+          '.bAp',
+          '.vh',
+        ],
+        postSendRedirectUrl: GMAIL_INBOX_URL,
         preComposerClickText: 'Compose',
         ctrlEnterToSend: true,
         message,
