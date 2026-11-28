@@ -1,9 +1,10 @@
-import { MessageSquareReply, Pause, Play, Trash2, Zap } from 'lucide-react';
+import { Clock3, MessageSquareReply, Pause, Play, Trash2, Zap } from 'lucide-react';
 import { memo } from 'react';
 import { AdapterRegistry } from '../../core/adapters/PlatformAdapters';
 import { useGSAPAnimation } from '../../core/hooks/useGSAPAnimation';
 import { useNow } from '../../core/hooks/useScheduler';
 import { BURST_GAP_MS, computeBackoffMs } from '../../core/scheduler/SchedulerEngine';
+import { hasTemplateTokens, resolveTemplate } from '../../core/templates/TemplateEngine';
 import type { ScheduledJob, ScheduleMode } from '../../types';
 
 interface JobCardProps {
@@ -46,10 +47,16 @@ function getRingProgress(job: ScheduledJob, now: number): number {
   return Math.min(1, Math.max(0, 1 - remaining / cycleMs));
 }
 
+const formatIntervalBadge = (mins: number): string => {
+  if (mins >= 1440 && mins % 1440 === 0) return `Every ${mins / 1440}d`;
+  if (mins >= 60 && mins % 60 === 0) return `Every ${mins / 60}h`;
+  return `Every ${mins}m`;
+};
+
 const modeText = (j: ScheduledJob): Record<ScheduleMode, string> => ({
-  SPECIFIC_TIME: 'Single message',
-  INTERVAL: `Every ${j.intervalMinutes}m`,
-  BURST_N: `Repeat ${j.maxRepeats}×`,
+  SPECIFIC_TIME: 'Single time',
+  INTERVAL: formatIntervalBadge(j.intervalMinutes),
+  BURST_N: `Burst ${j.maxRepeats}× (1s gap)`,
 });
 
 export const JobCard = memo(function JobCard({
@@ -118,9 +125,27 @@ export const JobCard = memo(function JobCard({
               · {modeText(job)[job.mode]}
               {job.jitterPercent ? ` (±${job.jitterPercent}%)` : ''}
             </span>
+            {job.timeWindow?.enabled && (
+              <span className="neu-keycap inline-flex items-center gap-1 font-mono text-[10px] text-accent-whatsapp">
+                <Clock3 size={10} strokeWidth={1.5} />
+                {pad(job.timeWindow.startHour)}:00–{pad(job.timeWindow.endHour)}:00
+              </span>
+            )}
           </div>
 
-          <p className="neu-inset shadow-neu-inset break-words px-3.5 py-2.5 text-sm text-fg">{job.message}</p>
+          <div className="neu-inset shadow-neu-inset space-y-1 px-3.5 py-2.5">
+            <p className="break-words text-sm text-fg">{job.message}</p>
+            {!done && hasTemplateTokens(job.message) && (
+              <p className="break-words font-mono text-xs text-fg-2">
+                Next #{job.currentCount + 1}:{' '}
+                {resolveTemplate(job.message, {
+                  recipient: job.recipient,
+                  currentCount: job.currentCount,
+                  now: job.nextRunTimestamp,
+                })}
+              </p>
+            )}
+          </div>
 
           <p
             className={`truncate font-mono text-xs ${

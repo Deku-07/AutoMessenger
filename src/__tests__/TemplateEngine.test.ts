@@ -21,6 +21,29 @@ describe('SpintaxEngine', () => {
     expect(hasTemplateTokens('{Hi|Hello} friend')).toBe(true);
     expect(hasTemplateTokens('Hello {recipient}')).toBe(true);
     expect(hasTemplateTokens('Ref #{random_id} at {time}')).toBe(true);
+    expect(hasTemplateTokens('Day {count} check-in')).toBe(true);
+    expect(hasTemplateTokens('Day {day} of asking')).toBe(true);
+    expect(hasTemplateTokens('Run #{count:5}')).toBe(true);
+  });
+
+  it('auto-increments {count}, {day}, and {count:N} across consecutive runs', () => {
+    const tpl = 'Day {count} of asking {recipient} for a phone';
+    expect(resolveTemplate(tpl, { recipient: 'A1', currentCount: 0 })).toBe(
+      'Day 1 of asking A1 for a phone',
+    );
+    expect(resolveTemplate(tpl, { recipient: 'A1', currentCount: 1 })).toBe(
+      'Day 2 of asking A1 for a phone',
+    );
+    expect(resolveTemplate(tpl, { recipient: 'A1', currentCount: 9 })).toBe(
+      'Day 10 of asking A1 for a phone',
+    );
+
+    expect(
+      resolveTemplate('Day {day} · offset {count:5}', { recipient: '@a1', currentCount: 0 }),
+    ).toBe('Day 1 · offset 5');
+    expect(
+      resolveTemplate('Day {day} · offset {count:5}', { recipient: '@a1', currentCount: 2 }),
+    ).toBe('Day 3 · offset 7');
   });
 
   it('counts flat and nested spintax permutations accurately', () => {

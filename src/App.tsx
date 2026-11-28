@@ -7,6 +7,7 @@ import {
   Palette,
   Send,
   Settings,
+  Users,
   Volume2,
   VolumeX,
   X,
@@ -18,7 +19,7 @@ import { MessageInput } from './components/composer/MessageInput';
 import { PlatformSelector } from './components/composer/PlatformSelector';
 import { RecipientField, type BulkStaggerRange } from './components/composer/RecipientField';
 import { BatchImportModal } from './components/queue/BatchImportModal';
-import { QueueMonitor } from './components/queue/QueueMonitor';
+import { QueueMonitor, type QueueViewMode } from './components/queue/QueueMonitor';
 import { DripStepBuilder } from './components/scheduler/DripStepBuilder';
 import { TimingControls, type TimingValue } from './components/scheduler/TimingControls';
 import { CredentialsVault } from './components/settings/CredentialsVault';
@@ -47,6 +48,7 @@ const defaultTiming = (): TimingValue => ({
   intervalMinutes: 0,
   maxRepeats: 1,
   jitterPercent: 0,
+  timeWindow: { enabled: false, startHour: 13, endHour: 15 },
 });
 
 export default function App() {
@@ -73,6 +75,7 @@ export default function App() {
   const submitBtnRef = useRef<HTMLButtonElement | null>(null);
 
   const [mobilePane, setMobilePane] = useState<'compose' | 'queue'>('compose');
+  const [queueViewMode, setQueueViewMode] = useState<QueueViewMode>('list');
   const [platform, setPlatform] = useState<PlatformType>('whatsapp');
   const [accountId, setAccountId] = useState<string>('');
   const [recipient, setRecipient] = useState('');
@@ -122,6 +125,7 @@ export default function App() {
           initialTimestamp: timing.targetTimestamp,
           stopOnReply,
           jitterPercent: timing.jitterPercent,
+          timeWindow: timing.timeWindow,
           followUpSteps,
           staggerMinSec: staggerRange.minSec,
           staggerMaxSec: staggerRange.maxSec,
@@ -151,6 +155,7 @@ export default function App() {
           minDelaySec: staggerRange.minSec,
           maxDelaySec: staggerRange.maxSec,
           jitterPercent: timing.jitterPercent,
+          timeWindow: timing.timeWindow,
           stopOnReply,
         });
         addBatchJobs(drafts);
@@ -171,6 +176,7 @@ export default function App() {
         intervalMinutes: timing.intervalMinutes,
         maxRepeats: timing.maxRepeats,
         jitterPercent: timing.jitterPercent,
+        timeWindow: timing.timeWindow,
         stopOnReply,
       });
       setMessage('');
@@ -264,6 +270,23 @@ export default function App() {
           >
             <Palette {...iconProps} />
             <span>Themes</span>
+          </button>
+
+          <button
+            type="button"
+            aria-label="Open recipient directory"
+            title="Manage schedules by recipient"
+            onClick={(e) => {
+              bouncePress(e.currentTarget);
+              setQueueViewMode((m) => (m === 'recipients' ? 'list' : 'recipients'));
+              setMobilePane('queue');
+            }}
+            className={`neu-btn hidden h-9 gap-2 px-3 text-xs sm:inline-flex ${
+              queueViewMode === 'recipients' ? 'neu-btn--active' : ''
+            }`}
+          >
+            <Users {...iconProps} />
+            <span>Recipients</span>
           </button>
 
           <button
@@ -392,6 +415,18 @@ export default function App() {
           <QueueMonitor
             jobs={jobs}
             stats={activeStats}
+            viewMode={queueViewMode}
+            onViewModeChange={setQueueViewMode}
+            onComposeForRecipient={(targetPlatform, targetRecipient) => {
+              setPlatform(targetPlatform);
+              setBulkMode(false);
+              setRecipient(targetRecipient);
+              setError(null);
+              setMobilePane('compose');
+              requestAnimationFrame(() => {
+                document.getElementById('message-input')?.focus();
+              });
+            }}
             onTogglePause={togglePauseJob}
             onPauseAll={pauseAllJobs}
             onResumeAll={resumeAllJobs}

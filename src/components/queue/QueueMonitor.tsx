@@ -3,24 +3,32 @@ import {
   ChevronLeft,
   ChevronRight,
   Download,
+  List,
   Pause,
   Play,
   RotateCcw,
   Search,
   Upload,
+  Users,
 } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { AdapterRegistry, PLATFORMS } from '../../core/adapters/PlatformAdapters';
 import { useGSAPAnimation } from '../../core/hooks/useGSAPAnimation';
 import { useNow, type useScheduler } from '../../core/hooks/useScheduler';
+import { canonicalRecipient } from '../../core/scheduler/SchedulerEngine';
 import type { PlatformType, ScheduledJob } from '../../types';
 import { JobCard } from './JobCard';
+import { RecipientHub } from './RecipientHub';
 
 type FilterTab = 'ALL' | 'ACTIVE' | 'DONE';
+export type QueueViewMode = 'list' | 'recipients';
 
 interface QueueMonitorProps {
   jobs: ScheduledJob[];
   stats: ReturnType<typeof useScheduler>['activeStats'];
+  viewMode?: QueueViewMode;
+  onViewModeChange?: (mode: QueueViewMode) => void;
+  onComposeForRecipient?: (platform: PlatformType, recipient: string) => void;
   onTogglePause: (id: string) => void;
   onPauseAll: () => void;
   onResumeAll: () => void;
@@ -48,6 +56,9 @@ function QueueClock({ totalJobs }: { totalJobs: number }) {
 export function QueueMonitor({
   jobs,
   stats,
+  viewMode: controlledViewMode,
+  onViewModeChange,
+  onComposeForRecipient,
   onTogglePause,
   onPauseAll,
   onResumeAll,
@@ -60,6 +71,12 @@ export function QueueMonitor({
   onOpenBatchImport,
 }: QueueMonitorProps) {
   const [filter, setFilter] = useState<FilterTab>('ALL');
+  const [internalViewMode, setInternalViewMode] = useState<QueueViewMode>('list');
+  const viewMode = controlledViewMode ?? internalViewMode;
+  const setViewMode = (next: QueueViewMode) => {
+    setInternalViewMode(next);
+    onViewModeChange?.(next);
+  };
   const [platformFilter, setPlatformFilter] = useState<'ALL' | PlatformType>('ALL');
   const [accountFilter, setAccountFilter] = useState<string>('ALL');
   const [query, setQuery] = useState('');
@@ -136,6 +153,14 @@ export function QueueMonitor({
     ['DONE', 'Completed', stats.COMPLETED],
   ];
 
+  const recipientCount = useMemo(() => {
+    const uniq = new Set<string>();
+    for (const j of jobs) {
+      uniq.add(`${j.platform}:${canonicalRecipient(j.recipient)}`);
+    }
+    return uniq.size;
+  }, [jobs]);
+
   const pausableCount = stats.SCHEDULED + stats.RETRYING;
   const resumableCount = stats.PAUSED + stats.FAILED;
 
@@ -149,6 +174,36 @@ export function QueueMonitor({
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
+            <div className="neu-inset shadow-neu-inset flex h-9 items-center gap-1 p-1">
+              <button
+                type="button"
+                onClick={(e) => {
+                  bouncePress(e.currentTarget);
+                  setViewMode('list');
+                }}
+                className={`inline-flex h-7 items-center gap-1.5 rounded-md px-2.5 text-xs font-medium transition-colors ${
+                  viewMode === 'list' ? 'bg-white/10 text-fg' : 'text-fg-3 hover:text-fg-2'
+                }`}
+              >
+                <List size={14} strokeWidth={1.5} />
+                <span>Queue</span>
+              </button>
+              <button
+                type="button"
+                onClick={(e) => {
+                  bouncePress(e.currentTarget);
+                  setViewMode('recipients');
+                }}
+                className={`inline-flex h-7 items-center gap-1.5 rounded-md px-2.5 text-xs font-medium transition-colors ${
+                  viewMode === 'recipients' ? 'bg-white/10 text-fg' : 'text-fg-3 hover:text-fg-2'
+                }`}
+              >
+                <Users size={14} strokeWidth={1.5} />
+                <span>Group by recipient</span>
+                <span className="font-mono text-[11px] tabular-nums text-fg-3">{recipientCount}</span>
+              </button>
+            </div>
+
             <button
               type="button"
               className="neu-btn text-xs"
@@ -324,7 +379,15 @@ export function QueueMonitor({
         </div>
       </div>
 
-      {pagedJobs.length === 0 ? (
+      {viewMode === 'recipients' ? (
+        <RecipientHub
+          jobs={filteredJobs}
+          onComposeForRecipient={onComposeForRecipient ?? (() => {})}
+          onTogglePause={onTogglePause}
+          onDelete={onDelete}
+          onRunNow={onRunNow}
+        />
+      ) : pagedJobs.length === 0 ? (
         <div className="glass-neu-panel bg-glass shadow-neu p-8 text-center">
           <p className="text-sm text-fg-2">No matching jobs in queue</p>
           <p className="mt-1 text-xs text-fg-3">

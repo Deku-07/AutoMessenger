@@ -23,6 +23,8 @@ interface MessageInputProps {
 const TOKENS: [label: string, snippet: string][] = [
   ['{a|b}', '{Hi|Hello|Hey}'],
   ['{recipient}', '{recipient}'],
+  ['{count}', '{count}'],
+  ['{day}', '{day}'],
   ['{time}', '{time}'],
   ['{date}', '{date}'],
   ['{random_id}', '{random_id}'],
@@ -63,8 +65,7 @@ export function MessageInput({
   );
   const resolvedPreview = useMemo(() => {
     if (!dynamicActive) return '';
-    void spinCount;
-    return resolveTemplate(value, { recipient: recipientPreview });
+    return resolveTemplate(value, { recipient: recipientPreview, currentCount: spinCount });
   }, [dynamicActive, value, recipientPreview, spinCount]);
 
   const toggleCopilot = () => {

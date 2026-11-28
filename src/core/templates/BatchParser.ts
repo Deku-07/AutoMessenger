@@ -101,6 +101,7 @@ export function buildBulkRecipientDrafts(opts: {
   minDelaySec: number;
   maxDelaySec: number;
   jitterPercent: number;
+  timeWindow?: JobDraft['timeWindow'];
   stopOnReply?: boolean;
   rng?: () => number;
 }): JobDraft[] {
@@ -129,6 +130,7 @@ export function buildBulkRecipientDrafts(opts: {
       intervalMinutes: 0,
       maxRepeats: 1,
       jitterPercent: opts.jitterPercent,
+      timeWindow: opts.timeWindow,
       stopOnReply: opts.stopOnReply ?? true,
     };
   });

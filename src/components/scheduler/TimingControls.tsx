@@ -1,8 +1,8 @@
-import { Calendar, Clock, Minus, Plus, Repeat, Shuffle, TriangleAlert } from 'lucide-react';
+import { Calendar, Clock, Clock3, Minus, Plus, Repeat, Shuffle, TriangleAlert, Zap } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { useGSAPAnimation } from '../../core/hooks/useGSAPAnimation';
 import { evaluateThrottleRisk } from '../../core/scheduler/SafetyLimits';
-import type { PlatformType, ScheduledJob, ScheduleMode } from '../../types';
+import type { DelayUnit, PlatformType, ScheduledJob, ScheduleMode, TimeWindowConfig } from '../../types';
 
 export interface TimingValue {
   mode: ScheduleMode;
@@ -10,6 +10,7 @@ export interface TimingValue {
   intervalMinutes: number;
   maxRepeats: number;
   jitterPercent: number;
+  timeWindow?: TimeWindowConfig;
 }
 
 interface TimingControlsProps {
@@ -23,13 +24,7 @@ interface TimingControlsProps {
 
 const iconProps = { size: 16, strokeWidth: 1.5 };
 const JITTER_PRESETS = [10, 15, 25] as const;
-const INTERVAL_PRESETS: { label: string; mins: number }[] = [
-  { label: '15m', mins: 15 },
-  { label: '30m', mins: 30 },
-  { label: '1h', mins: 60 },
-  { label: '6h', mins: 360 },
-  { label: '24h', mins: 1440 },
-];
+const HOURS_24 = Array.from({ length: 24 }, (_, h) => h);
 const pad = (n: number) => String(n).padStart(2, '0');
 const dateSummary = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' });
 
@@ -38,17 +33,45 @@ function toLocalInput(ts: number): string {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 
-function formatInterval(mins: number): string {
-  if (mins < 60) return `${mins}m`;
-  if (mins % 1440 === 0) return `${mins / 1440}d`;
-  const h = Math.floor(mins / 60);
-  const m = mins % 60;
-  return m ? `${h}h ${m}m` : `${h}h`;
+function formatHourLabel(h: number): string {
+  const suffix = h >= 12 ? 'PM' : 'AM';
+  const h12 = h % 12 === 0 ? 12 : h % 12;
+  return `${pad(h)}:00 (${h12}:00 ${suffix})`;
 }
 
-const MODES: { id: 'SPECIFIC_TIME' | 'INTERVAL'; label: string; Icon: typeof Clock }[] = [
-  { id: 'SPECIFIC_TIME', label: 'Single message', Icon: Clock },
-  { id: 'INTERVAL', label: 'Recurring interval', Icon: Repeat },
+function formatIntervalCompact(mins: number): string {
+  if (mins <= 0) return '0m';
+  if (mins % 1440 === 0) {
+    const d = mins / 1440;
+    return `${d} ${d === 1 ? 'day' : 'days'}`;
+  }
+  if (mins % 60 === 0) {
+    const h = mins / 60;
+    return `${h} ${h === 1 ? 'hour' : 'hours'}`;
+  }
+  return `${mins} min`;
+}
+
+function deriveUnitAndAmount(intervalMinutes: number): { unit: DelayUnit; amount: number } {
+  if (intervalMinutes >= 1440 && intervalMinutes % 1440 === 0) {
+    return { unit: 'days', amount: intervalMinutes / 1440 };
+  }
+  if (intervalMinutes >= 60 && intervalMinutes % 60 === 0) {
+    return { unit: 'hours', amount: intervalMinutes / 60 };
+  }
+  return { unit: 'minutes', amount: Math.max(1, intervalMinutes || 30) };
+}
+
+function unitMultiplier(unit: DelayUnit): number {
+  if (unit === 'days') return 1440;
+  if (unit === 'hours') return 60;
+  return 1;
+}
+
+const MODES: { id: ScheduleMode; label: string; Icon: typeof Clock }[] = [
+  { id: 'SPECIFIC_TIME', label: 'Single time', Icon: Clock },
+  { id: 'INTERVAL', label: 'Recurring', Icon: Repeat },
+  { id: 'BURST_N', label: 'Burst (1s gap)', Icon: Zap },
 ];
 
 export function TimingControls({
@@ -62,7 +85,16 @@ export function TimingControls({
   const { scopeRef, bouncePress } = useGSAPAnimation<HTMLDivElement>();
   const [evalAnchor] = useState(Date.now);
 
-  const isRecurring = value.mode === 'INTERVAL';
+  const derived = deriveUnitAndAmount(value.intervalMinutes);
+  const [unitOverride, setUnitOverride] = useState<DelayUnit | null>(null);
+  const activeUnit: DelayUnit = unitOverride ?? derived.unit;
+  const activeAmount = Math.max(1, Math.round((value.intervalMinutes || 60) / unitMultiplier(activeUnit)));
+
+  const timeWindow: TimeWindowConfig = value.timeWindow ?? {
+    enabled: false,
+    startHour: 13,
+    endHour: 15,
+  };
 
   const throttle = useMemo(
     () =>
@@ -77,36 +109,64 @@ export function TimingControls({
     [platform, value, existingJobs, evalAnchor, extraBulkInHour, accountId],
   );
 
-  const selectMode = (mode: 'SPECIFIC_TIME' | 'INTERVAL') => {
+  const selectMode = (mode: ScheduleMode) => {
     if (mode === 'SPECIFIC_TIME') {
       onChange({ ...value, mode: 'SPECIFIC_TIME', intervalMinutes: 0, maxRepeats: 1 });
-    } else {
+    } else if (mode === 'INTERVAL') {
+      setUnitOverride('days');
       onChange({
         ...value,
         mode: 'INTERVAL',
-        intervalMinutes: value.intervalMinutes > 0 ? value.intervalMinutes : 30,
+        intervalMinutes: value.intervalMinutes > 0 ? value.intervalMinutes : 1440,
+        maxRepeats: value.maxRepeats > 1 ? value.maxRepeats : 7,
+      });
+    } else {
+      onChange({
+        ...value,
+        mode: 'BURST_N',
+        intervalMinutes: 0,
         maxRepeats: value.maxRepeats > 1 ? value.maxRepeats : 5,
+        jitterPercent: 0,
       });
     }
   };
 
-  const setRepeats = (raw: number) => {
-    const next = Math.min(999, Math.max(2, Math.floor(raw) || 2));
-    onChange({ ...value, mode: 'INTERVAL', maxRepeats: next });
+  const updateIntervalAmount = (rawAmount: number, unit: DelayUnit) => {
+    const clean = Math.max(1, Math.min(365, Math.floor(rawAmount) || 1));
+    setUnitOverride(unit);
+    onChange({
+      ...value,
+      mode: 'INTERVAL',
+      intervalMinutes: clean * unitMultiplier(unit),
+      maxRepeats: Math.max(2, value.maxRepeats),
+    });
   };
 
-  const jitterNote = value.jitterPercent > 0 ? ` · ±${value.jitterPercent}% jitter` : '';
-  const summary = !isRecurring
-    ? `Sends once on ${dateSummary.format(value.targetTimestamp)}${jitterNote}`
-    : `Sends every ${formatInterval(value.intervalMinutes)}, up to ${value.maxRepeats} times${jitterNote}`;
+  const setRepeats = (raw: number) => {
+    const next = Math.min(999, Math.max(2, Math.floor(raw) || 2));
+    onChange({ ...value, maxRepeats: next });
+  };
+
+  const windowNote = timeWindow.enabled
+    ? ` · window ${pad(timeWindow.startHour)}:00–${pad(timeWindow.endHour)}:00`
+    : '';
+  const jitterNote =
+    value.mode !== 'BURST_N' && value.jitterPercent > 0 ? ` · ±${value.jitterPercent}% jitter` : '';
+
+  const summary =
+    value.mode === 'SPECIFIC_TIME'
+      ? `Sends once on ${dateSummary.format(value.targetTimestamp)}${windowNote}`
+      : value.mode === 'INTERVAL'
+        ? `Sends every ${formatIntervalCompact(value.intervalMinutes)}, up to ${value.maxRepeats} runs${windowNote}${jitterNote}`
+        : `Rapid burst: sends ${value.maxRepeats} messages 1.0s apart starting ${dateSummary.format(value.targetTimestamp)}`;
 
   return (
     <div ref={scopeRef} className="space-y-4">
       <div className="space-y-2">
         <span className="block text-xs font-medium text-fg-2">Schedule mode</span>
-        <div role="radiogroup" aria-label="Schedule mode" className="grid grid-cols-2 gap-2">
+        <div role="radiogroup" aria-label="Schedule mode" className="grid grid-cols-3 gap-2">
           {MODES.map(({ id, label, Icon }) => {
-            const active = (isRecurring ? 'INTERVAL' : 'SPECIFIC_TIME') === id;
+            const active = value.mode === id;
             return (
               <button
                 key={id}
@@ -117,7 +177,7 @@ export function TimingControls({
                   bouncePress(e.currentTarget);
                   selectMode(id);
                 }}
-                className={`neu-btn h-9 px-3 text-xs ${active ? 'neu-btn--active' : 'text-fg-2'}`}
+                className={`neu-btn h-9 px-2.5 text-xs ${active ? 'neu-btn--active' : 'text-fg-2'}`}
               >
                 <Icon {...iconProps} className="shrink-0" />
                 <span className="truncate">{label}</span>
@@ -130,18 +190,31 @@ export function TimingControls({
       <div className="space-y-2">
         <div className="flex items-center justify-between gap-2">
           <label htmlFor="target-datetime" className="text-xs font-medium text-fg-2">
-            {!isRecurring ? 'Delivery time' : 'Start time'}
+            {value.mode === 'SPECIFIC_TIME' ? 'Delivery time' : 'Start time'}
           </label>
-          <button
-            type="button"
-            onClick={(e) => {
-              bouncePress(e.currentTarget);
-              onChange({ ...value, targetTimestamp: Date.now() + 60_000 });
-            }}
-            className="font-mono text-xs text-fg-3 transition-colors hover:text-fg"
-          >
-            Now + 1m
-          </button>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={(e) => {
+                bouncePress(e.currentTarget);
+                onChange({ ...value, targetTimestamp: Date.now() + 5_000 });
+              }}
+              className="font-mono text-xs text-fg-3 transition-colors hover:text-fg"
+            >
+              Now + 5s
+            </button>
+            <span className="text-fg-3">·</span>
+            <button
+              type="button"
+              onClick={(e) => {
+                bouncePress(e.currentTarget);
+                onChange({ ...value, targetTimestamp: Date.now() + 60_000 });
+              }}
+              className="font-mono text-xs text-fg-3 transition-colors hover:text-fg"
+            >
+              Now + 1m
+            </button>
+          </div>
         </div>
 
         <div className="neu-inset shadow-neu-inset flex h-10 items-center gap-2.5 px-3.5">
@@ -159,152 +232,255 @@ export function TimingControls({
         </div>
       </div>
 
-      {isRecurring && (
-        <div className="space-y-3">
-          <div className="flex flex-wrap items-center justify-between gap-1.5">
-            <span className="text-xs font-medium text-fg-2">Interval presets</span>
-            <div className="flex flex-wrap items-center gap-1">
-              {INTERVAL_PRESETS.map((p) => (
-                <button
-                  key={p.mins}
-                  type="button"
-                  onClick={(e) => {
-                    bouncePress(e.currentTarget);
-                    onChange({
-                      ...value,
-                      mode: 'INTERVAL',
-                      intervalMinutes: p.mins,
-                      maxRepeats: Math.max(2, value.maxRepeats),
-                    });
-                  }}
-                  className={`neu-keycap cursor-pointer px-2 ${
-                    value.intervalMinutes === p.mins ? 'text-fg' : 'text-fg-3'
-                  }`}
-                >
-                  {p.label}
-                </button>
-              ))}
+      {/* Recurring Interval Controls (Minutes / Hours / Days + Repeat Limit) */}
+      {value.mode === 'INTERVAL' && (
+        <div className="grid gap-3 sm:grid-cols-[1fr_144px]">
+          <div className="space-y-2">
+            <label htmlFor="interval-amount" className="block text-xs font-medium text-fg-2">
+              Repeat every
+            </label>
+            <div className="grid grid-cols-[76px_1fr] gap-2">
+              <input
+                id="interval-amount"
+                type="number"
+                min={1}
+                max={365}
+                value={activeAmount}
+                onChange={(e) => updateIntervalAmount(Number(e.target.value), activeUnit)}
+                className="neu-inset shadow-neu-inset h-10 w-full bg-transparent text-center font-mono text-sm tabular-nums text-fg outline-none"
+              />
+              <div className="neu-inset shadow-neu-inset grid h-10 grid-cols-3 gap-1 p-1">
+                {(['minutes', 'hours', 'days'] as DelayUnit[]).map((u) => (
+                  <button
+                    key={u}
+                    type="button"
+                    onClick={(e) => {
+                      bouncePress(e.currentTarget);
+                      updateIntervalAmount(activeAmount, u);
+                    }}
+                    className={`rounded-md text-xs font-medium capitalize transition-colors ${
+                      activeUnit === u ? 'bg-white/10 text-fg' : 'text-fg-3 hover:text-fg-2'
+                    }`}
+                  >
+                    {u}
+                  </button>
+                ))}
+              </div>
             </div>
           </div>
 
-          <div className="grid gap-4 sm:grid-cols-[1fr_148px]">
-            <div className="space-y-2">
-              <div className="flex items-center justify-between gap-2">
-                <label htmlFor="interval-slider" className="text-xs font-medium text-fg-2">
-                  Repeat every
-                </label>
-                <span className="font-mono text-xs tabular-nums text-fg-2">
-                  {formatInterval(value.intervalMinutes)}
-                </span>
-              </div>
-              <input
-                id="interval-slider"
-                type="range"
-                min={1}
-                max={240}
-                step={1}
-                value={Math.min(240, Math.max(1, value.intervalMinutes))}
-                onChange={(e) => {
-                  const mins = Math.max(1, Number(e.target.value));
-                  onChange({
-                    ...value,
-                    mode: 'INTERVAL',
-                    intervalMinutes: mins,
-                    maxRepeats: Math.max(2, value.maxRepeats),
-                  });
+          <div className="space-y-2">
+            <label htmlFor="repeat-count" className="block text-xs font-medium text-fg-2">
+              Total runs
+            </label>
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                aria-label="Decrease runs"
+                disabled={value.maxRepeats <= 2}
+                onClick={(e) => {
+                  bouncePress(e.currentTarget);
+                  setRepeats(value.maxRepeats - 1);
                 }}
-                className="neu-slider mt-1 w-full"
+                className="neu-btn h-10 w-9 shrink-0 px-0"
+              >
+                <Minus {...iconProps} />
+              </button>
+              <input
+                id="repeat-count"
+                type="number"
+                min={2}
+                max={999}
+                value={value.maxRepeats}
+                onChange={(e) => setRepeats(Number(e.target.value))}
+                className="neu-inset shadow-neu-inset h-10 w-full bg-transparent text-center font-mono text-sm tabular-nums text-fg outline-none"
               />
-              <div className="flex justify-between font-mono text-[11px] tabular-nums text-fg-3">
-                <span>1m</span>
-                <span>60m</span>
-                <span>120m</span>
-                <span>240m</span>
-              </div>
-            </div>
-
-            <div className="space-y-2">
-              <label htmlFor="repeat-count" className="block text-xs font-medium text-fg-2">
-                Repeat limit
-              </label>
-              <div className="flex items-center gap-1.5">
-                <button
-                  type="button"
-                  aria-label="Decrease repeats"
-                  disabled={value.maxRepeats <= 2}
-                  onClick={(e) => {
-                    bouncePress(e.currentTarget);
-                    setRepeats(value.maxRepeats - 1);
-                  }}
-                  className="neu-btn h-10 w-9 shrink-0 px-0"
-                >
-                  <Minus {...iconProps} />
-                </button>
-                <input
-                  id="repeat-count"
-                  type="number"
-                  min={2}
-                  max={999}
-                  value={value.maxRepeats}
-                  onChange={(e) => setRepeats(Number(e.target.value))}
-                  className="neu-inset shadow-neu-inset h-10 w-full bg-transparent text-center font-mono text-sm tabular-nums text-fg outline-none"
-                />
-                <button
-                  type="button"
-                  aria-label="Increase repeats"
-                  onClick={(e) => {
-                    bouncePress(e.currentTarget);
-                    setRepeats(value.maxRepeats + 1);
-                  }}
-                  className="neu-btn h-10 w-9 shrink-0 px-0"
-                >
-                  <Plus {...iconProps} />
-                </button>
-              </div>
+              <button
+                type="button"
+                aria-label="Increase runs"
+                onClick={(e) => {
+                  bouncePress(e.currentTarget);
+                  setRepeats(value.maxRepeats + 1);
+                }}
+                className="neu-btn h-10 w-9 shrink-0 px-0"
+              >
+                <Plus {...iconProps} />
+              </button>
             </div>
           </div>
         </div>
       )}
 
-      {/* Anti-spam Humanize Jitter */}
-      <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-        <button
-          type="button"
-          role="switch"
-          aria-checked={value.jitterPercent > 0}
-          onClick={(e) => {
-            bouncePress(e.currentTarget);
-            onChange({ ...value, jitterPercent: value.jitterPercent > 0 ? 0 : 15 });
-          }}
-          className={`neu-btn h-8 px-3 text-xs ${value.jitterPercent > 0 ? 'neu-btn--active' : 'text-fg-2'}`}
-        >
-          <Shuffle {...iconProps} />
-          <span>Humanize jitter</span>
-          <span className="font-mono text-fg-3 tabular-nums">
-            {value.jitterPercent > 0 ? `±${value.jitterPercent}%` : 'Off'}
-          </span>
-        </button>
+      {/* 1-Second Rapid Burst Controls */}
+      {value.mode === 'BURST_N' && (
+        <div className="neu-inset shadow-neu-inset flex flex-wrap items-center justify-between gap-3 p-3.5">
+          <div className="space-y-0.5">
+            <span className="flex items-center gap-1.5 text-xs font-medium text-fg">
+              <Zap size={14} strokeWidth={1.5} className="text-accent-whatsapp" />
+              <span>Rapid burst · fixed 1.0s spacing</span>
+            </span>
+            <p className="text-[11px] text-fg-3">
+              Clears composer after each send · use <span className="font-mono text-fg-2">{'{count}'}</span> to number each burst
+            </p>
+          </div>
 
-        {value.jitterPercent > 0 && (
           <div className="flex items-center gap-1.5">
-            {JITTER_PRESETS.map((pct) => (
+            {([5, 10, 25] as const).map((preset) => (
               <button
-                key={pct}
+                key={preset}
                 type="button"
                 onClick={(e) => {
                   bouncePress(e.currentTarget);
-                  onChange({ ...value, jitterPercent: pct });
+                  setRepeats(preset);
                 }}
-                className={`neu-btn h-8 px-2.5 font-mono text-xs tabular-nums ${
-                  value.jitterPercent === pct ? 'neu-btn--active' : 'text-fg-3'
+                className={`neu-keycap cursor-pointer px-2 font-mono tabular-nums ${
+                  value.maxRepeats === preset ? 'border-white/25 text-fg' : 'text-fg-3'
                 }`}
               >
-                ±{pct}%
+                {preset}×
               </button>
             ))}
+            <input
+              id="burst-repeat-count"
+              type="number"
+              min={2}
+              max={999}
+              aria-label="Burst message count"
+              value={value.maxRepeats}
+              onChange={(e) => setRepeats(Number(e.target.value))}
+              className="neu-inset h-8 w-16 bg-transparent text-center font-mono text-xs tabular-nums text-fg outline-none"
+            />
           </div>
-        )}
-      </div>
+        </div>
+      )}
+
+      {/* Allowed Sending Hours (Daily Time Window) */}
+      {value.mode !== 'BURST_N' && (
+        <div className="neu-inset shadow-neu-inset space-y-3 p-3.5">
+          <div className="flex items-center justify-between gap-2">
+            <span className="flex items-center gap-2 text-xs font-medium text-fg-2">
+              <Clock3 size={14} strokeWidth={1.5} className="text-fg-3" />
+              <span>Allowed sending hours</span>
+            </span>
+
+            <button
+              type="button"
+              role="switch"
+              aria-checked={timeWindow.enabled}
+              onClick={(e) => {
+                bouncePress(e.currentTarget);
+                onChange({
+                  ...value,
+                  timeWindow: { ...timeWindow, enabled: !timeWindow.enabled },
+                });
+              }}
+              className={`neu-keycap cursor-pointer px-2.5 ${
+                timeWindow.enabled ? 'border-accent-whatsapp/40 text-fg' : 'text-fg-3'
+              }`}
+            >
+              {timeWindow.enabled
+                ? `${pad(timeWindow.startHour)}:00 – ${pad(timeWindow.endHour)}:00`
+                : 'Any hour'}
+            </button>
+          </div>
+
+          {timeWindow.enabled && (
+            <div className="grid grid-cols-2 gap-2.5">
+              <div className="space-y-1">
+                <label htmlFor="window-start-hour" className="block text-[11px] text-fg-3">
+                  Window opens
+                </label>
+                <div className="neu-inset flex h-9 items-center px-2.5">
+                  <select
+                    id="window-start-hour"
+                    value={timeWindow.startHour}
+                    onChange={(e) =>
+                      onChange({
+                        ...value,
+                        timeWindow: { ...timeWindow, startHour: Number(e.target.value) },
+                      })
+                    }
+                    className="w-full cursor-pointer bg-obsidian/0 font-mono text-xs text-fg outline-none [&>option]:bg-obsidian"
+                  >
+                    {HOURS_24.map((h) => (
+                      <option key={h} value={h}>
+                        {formatHourLabel(h)}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              <div className="space-y-1">
+                <label htmlFor="window-end-hour" className="block text-[11px] text-fg-3">
+                  Window closes
+                </label>
+                <div className="neu-inset flex h-9 items-center px-2.5">
+                  <select
+                    id="window-end-hour"
+                    value={timeWindow.endHour}
+                    onChange={(e) =>
+                      onChange({
+                        ...value,
+                        timeWindow: { ...timeWindow, endHour: Number(e.target.value) },
+                      })
+                    }
+                    className="w-full cursor-pointer bg-obsidian/0 font-mono text-xs text-fg outline-none [&>option]:bg-obsidian"
+                  >
+                    {HOURS_24.map((h) => (
+                      <option key={h} value={h}>
+                        {formatHourLabel(h)}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Anti-spam Humanize Jitter */}
+      {value.mode !== 'BURST_N' && (
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
+          <button
+            type="button"
+            role="switch"
+            aria-checked={value.jitterPercent > 0}
+            onClick={(e) => {
+              bouncePress(e.currentTarget);
+              onChange({ ...value, jitterPercent: value.jitterPercent > 0 ? 0 : 15 });
+            }}
+            className={`neu-btn h-8 px-3 text-xs ${value.jitterPercent > 0 ? 'neu-btn--active' : 'text-fg-2'}`}
+          >
+            <Shuffle {...iconProps} />
+            <span>Humanize jitter</span>
+            <span className="font-mono text-fg-3 tabular-nums">
+              {value.jitterPercent > 0 ? `±${value.jitterPercent}%` : 'Off'}
+            </span>
+          </button>
+
+          {value.jitterPercent > 0 && (
+            <div className="flex items-center gap-1.5">
+              {JITTER_PRESETS.map((pct) => (
+                <button
+                  key={pct}
+                  type="button"
+                  onClick={(e) => {
+                    bouncePress(e.currentTarget);
+                    onChange({ ...value, jitterPercent: pct });
+                  }}
+                  className={`neu-btn h-8 px-2.5 font-mono text-xs tabular-nums ${
+                    value.jitterPercent === pct ? 'neu-btn--active' : 'text-fg-3'
+                  }`}
+                >
+                  ±{pct}%
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
 
       {throttle.exceeded && throttle.warning && (
         <div

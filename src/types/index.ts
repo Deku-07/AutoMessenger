@@ -22,6 +22,12 @@ export interface ExecutionLog {
   accountLabel?: string;
 }
 
+export interface TimeWindowConfig {
+  enabled: boolean;
+  startHour: number; // 0–23 local hour, e.g. 13 (1:00 PM)
+  endHour: number;   // 0–23 local hour, e.g. 15 (3:00 PM)
+}
+
 export interface ScheduledJob {
   id: string;
   sequenceId?: string;           // Shared UUID linking multi-step drip jobs
@@ -37,6 +43,7 @@ export interface ScheduledJob {
   intervalMinutes: number;       // e.g., 60 for every hour (0 if not interval)
   maxRepeats: number;            // "n" times to deliver (e.g., 3)
   jitterPercent?: number;        // Optional ±% timing humanization (e.g., 10, 15, 25)
+  timeWindow?: TimeWindowConfig; // Optional daily allowed sending hours (e.g., 13:00–15:00)
   stopOnReply?: boolean;         // Auto-stop remaining sequence if recipient replies
   repliedAt?: number;            // Epoch ms when inbound reply was detected
   currentCount: number;          // Delivered count so far
@@ -52,6 +59,7 @@ export type JobDraft = Pick<
   'platform' | 'recipient' | 'message' | 'mode' | 'targetTimestamp' | 'intervalMinutes' | 'maxRepeats'
 > & {
   jitterPercent?: number;
+  timeWindow?: TimeWindowConfig;
   stopOnReply?: boolean;
   accountId?: string;
   accountLabel?: string;

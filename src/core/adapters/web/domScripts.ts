@@ -155,10 +155,24 @@ export function buildWebviewDomScript(spec: DomAutomationSpec): string {
     if (sendBtn) {
       sendBtn.focus();
       sendBtn.click();
+      await sleep(80);
+      if (composer && (composer.textContent || '').trim().length > 0) {
+        composer.focus();
+        document.execCommand('selectAll', false);
+        document.execCommand('delete', false);
+        composer.textContent = '';
+      }
       return 'sent_via_button';
     }
     if (composer) {
       composer.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', keyCode: 13, bubbles: true }));
+      await sleep(80);
+      if ((composer.textContent || '').trim().length > 0) {
+        composer.focus();
+        document.execCommand('selectAll', false);
+        document.execCommand('delete', false);
+        composer.textContent = '';
+      }
       return 'sent_via_enter';
     }
     throw new Error('Composer element not found — confirm WebView session is logged in');

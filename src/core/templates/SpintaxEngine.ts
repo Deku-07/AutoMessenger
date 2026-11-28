@@ -1,11 +1,12 @@
 export interface TemplateContext {
   recipient: string;
+  currentCount?: number;
   now?: number;
   rng?: () => number;
 }
 
 const SPINTAX_INNER_RE = /\{([^{}|]+(?:\|[^{}|]*)+)\}/g;
-const VARIABLE_TOKEN_RE = /\{(recipient|time|date|random_id)\}/i;
+const VARIABLE_TOKEN_RE = /\{(recipient|time|date|random_id|(?:count|day)(?::-?\d+)?)\}/i;
 
 const timeFmt = new Intl.DateTimeFormat(undefined, { timeStyle: 'short' });
 const dateFmt = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' });
@@ -19,7 +20,10 @@ function makeRandomId(rng: () => number): string {
   return out;
 }
 
-/** Returns true if the message contains `{a|b}` spintax or `{recipient|time|date|random_id}` variables. */
+/**
+ * Returns true if the message contains `{a|b}` spintax or
+ * `{recipient|time|date|random_id|count|day}` dynamic variables.
+ */
 export function hasTemplateTokens(template: string): boolean {
   SPINTAX_INNER_RE.lastIndex = 0;
   return SPINTAX_INNER_RE.test(template) || VARIABLE_TOKEN_RE.test(template);
@@ -75,34 +79,39 @@ function spinChoicesOnly(template: string, rng: () => number): string {
   return output;
 }
 
-/** Resolves nested `{a|b|c}` spintax and `{recipient}`, `{time}`, `{date}`, `{random_id}` variables. */
+/**
+ * Resolves nested `{a|b|c}` spintax and `{recipient}`, `{time}`, `{date}`,
+ * `{random_id}`, `{count}`, `{day}`, and `{count:N}` / `{day:N}` variables.
+ */
 export function resolveTemplate(template: string, ctx: TemplateContext): string {
   const rng = ctx.rng ?? Math.random;
   const now = ctx.now ?? Date.now();
+  const runIndex = Math.max(0, Math.floor(ctx.currentCount ?? 0));
   const recipientDisplay = ctx.recipient.trim() || '@contact';
 
   const spun = spinChoicesOnly(template, rng);
 
-  return spun.replace(/\{(recipient|time|date|random_id)\}/gi, (match, key: string) => {
-    switch (key.toLowerCase()) {
-      case 'recipient':
-        return recipientDisplay;
-      case 'time':
-        return timeFmt.format(now);
-      case 'date':
-        return dateFmt.format(now);
-      case 'random_id':
-        return makeRandomId(rng);
-      default:
-        return match;
-    }
-  });
+  return spun.replace(
+    /\{(recipient|time|date|random_id|(?:count|day)(?::(-?\d+))?)\}/gi,
+    (match, rawToken: string, offsetStr?: string) => {
+      const lower = rawToken.toLowerCase();
+      if (lower === 'recipient') return recipientDisplay;
+      if (lower === 'time') return timeFmt.format(now);
+      if (lower === 'date') return dateFmt.format(now);
+      if (lower === 'random_id') return makeRandomId(rng);
+      if (lower.startsWith('count') || lower.startsWith('day')) {
+        const startAt = offsetStr !== undefined ? Number(offsetStr) : 1;
+        return String((Number.isFinite(startAt) ? startAt : 1) + runIndex);
+      }
+      return match;
+    },
+  );
 }
 
 /**
  * Resolves unique spintax wording + `{recipient}` + `{random_id}` per contact in a bulk campaign
  * using a golden-ratio low-discrepancy sequence so adjacent contacts get distinct phrasing,
- * while preserving `{time}` and `{date}` to evaluate at exact delivery time.
+ * while preserving `{time}`, `{date}`, `{count}`, and `{day}` to evaluate at exact delivery time.
  */
 export function resolveBulkVariation(
   template: string,

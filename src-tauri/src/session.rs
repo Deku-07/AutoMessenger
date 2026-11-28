@@ -1,9 +1,19 @@
 use tauri::AppHandle;
 
 #[cfg(desktop)]
-use std::time::Duration;
+use std::{
+    collections::HashMap,
+    sync::{Mutex, OnceLock},
+    time::Duration,
+};
 #[cfg(desktop)]
 use tauri::{webview::Color, Manager, WebviewUrl, WebviewWindowBuilder};
+
+#[cfg(desktop)]
+fn last_recipient_map() -> &'static Mutex<HashMap<String, String>> {
+    static MAP: OnceLock<Mutex<HashMap<String, String>>> = OnceLock::new();
+    MAP.get_or_init(|| Mutex::new(HashMap::new()))
+}
 
 #[cfg(desktop)]
 const CHROME_USER_AGENT: &str =
@@ -23,6 +33,11 @@ fn portal_url(platform: &str) -> Result<(&'static str, &'static str), String> {
 
 #[cfg(desktop)]
 fn destroy_existing_session_window(app: &AppHandle, label: &str) {
+    if let Some(platform) = label.strip_prefix("session-") {
+        if let Ok(mut map) = last_recipient_map().lock() {
+            map.remove(platform);
+        }
+    }
     if let Some(existing) = app.get_webview_window(label) {
         if existing.destroy().is_err() {
             let _ = existing.close();
@@ -134,11 +149,31 @@ pub async fn dispatch_dom_message(
         let label = format!("session-{}", platform);
         let nav_str = target_url.as_deref().unwrap_or(fallback_url);
         let parsed_url = tauri::Url::parse(nav_str).map_err(|e| e.to_string())?;
-        let _ = (&recipient, &message);
+        let normalized_recipient = recipient.trim().to_lowercase();
+        let _ = &message;
 
         tauri::async_runtime::spawn_blocking(move || {
+            let mut same_active_chat = false;
             let window = if let Some(existing) = app.get_webview_window(&label) {
-                let _ = existing.navigate(parsed_url);
+                let on_login_wall = existing
+                    .url()
+                    .map(|u| {
+                        let s = u.as_str().to_lowercase();
+                        s.contains("/login") || s.contains("/accounts/login") || s.contains("/i/flow/login")
+                    })
+                    .unwrap_or(true);
+
+                if !on_login_wall {
+                    if let Ok(map) = last_recipient_map().lock() {
+                        if map.get(&platform).map(|r| r == &normalized_recipient).unwrap_or(false) {
+                            same_active_chat = true;
+                        }
+                    }
+                }
+
+                if !same_active_chat {
+                    let _ = existing.navigate(parsed_url);
+                }
                 let _ = existing.unminimize();
                 let _ = existing.show();
                 existing
@@ -155,13 +190,23 @@ pub async fn dispatch_dom_message(
                     .map_err(|e| e.to_string())?
             };
 
+            if let Ok(mut map) = last_recipient_map().lock() {
+                map.insert(platform.clone(), normalized_recipient);
+            }
+
             if let Some(js) = script {
                 if !js.trim().is_empty() {
-                    // Wait on worker thread for chat view navigation to settle, inject atomic DOM script,
-                    // and hold until send completes before releasing platform dispatch lock.
-                    std::thread::sleep(Duration::from_millis(2600));
-                    window.eval(&js).map_err(|e| e.to_string())?;
-                    std::thread::sleep(Duration::from_millis(2400));
+                    if same_active_chat {
+                        // Rapid 1s burst into already-open chat: skip SPA reload and inject immediately
+                        std::thread::sleep(Duration::from_millis(120));
+                        window.eval(&js).map_err(|e| e.to_string())?;
+                        std::thread::sleep(Duration::from_millis(280));
+                    } else {
+                        // Initial chat navigation: wait for thread view to mount, inject, and settle
+                        std::thread::sleep(Duration::from_millis(2600));
+                        window.eval(&js).map_err(|e| e.to_string())?;
+                        std::thread::sleep(Duration::from_millis(2400));
+                    }
                 }
             }
 

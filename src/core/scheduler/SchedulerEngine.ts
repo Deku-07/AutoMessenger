@@ -6,6 +6,7 @@ import {
   type PlatformType,
   type ScheduledJob,
   type SendResult,
+  type TimeWindowConfig,
 } from '../../types';
 import { AdapterRegistry, PLATFORMS, pickSenderAccount } from '../adapters/PlatformAdapters.ts';
 import { playDeliveryChime } from '../audio/SoundEffects.ts';
@@ -14,7 +15,7 @@ import { resolveTemplate } from '../templates/SpintaxEngine.ts';
 import { StorageProvider, createJob, demoJobs } from './StorageProvider.ts';
 
 export const TICK_MS = 1000;
-export const BURST_GAP_MS = 3000;
+export const BURST_GAP_MS = 1000;
 export const PLATFORM_DISPATCH_SPACING_MS = 3000;
 export const PLATFORM_COLLISION_STAGGER_MS = 4000;
 export const MAX_RETRIES = 3;
@@ -22,8 +23,44 @@ export const STOP_ON_REPLY_DETAIL = 'Sequence auto-stopped: recipient replied';
 const LOG_CAP = 100;
 const REPLY_POLL_EVERY_TICKS = 15;
 
-const canonicalRecipient = (raw: string): string =>
+export const canonicalRecipient = (raw: string): string =>
   raw.trim().toLowerCase().replace(/^@/, '').replace(/[\s().-]/g, '');
+
+/**
+ * Clamps a candidate epoch timestamp so it falls inside `[startHour:00, endHour:00]` local time.
+ * - If earlier than `startHour` today -> advances to `startHour:00:00` today.
+ * - If past `endHour` today -> advances to `startHour:00:00` tomorrow.
+ * - Supports overnight windows (`startHour > endHour`, e.g. 22:00–06:00).
+ */
+export function clampToTimeWindow(timestamp: number, timeWindow?: TimeWindowConfig): number {
+  if (!timeWindow || !timeWindow.enabled) return timestamp;
+  const startH = Math.max(0, Math.min(23, Math.floor(timeWindow.startHour)));
+  const endH = Math.max(0, Math.min(23, Math.floor(timeWindow.endHour)));
+
+  const d = new Date(timestamp);
+  const minsOfDay =
+    d.getHours() * 60 + d.getMinutes() + (d.getSeconds() > 0 || d.getMilliseconds() > 0 ? 0.001 : 0);
+  const startMins = startH * 60;
+  const endMins = endH === startH ? startH * 60 + 59.999 : endH * 60;
+
+  if (startH <= endH) {
+    if (minsOfDay >= startMins && minsOfDay <= endMins) return timestamp;
+    const next = new Date(timestamp);
+    if (minsOfDay < startMins) {
+      next.setHours(startH, 0, 0, 0);
+    } else {
+      next.setDate(next.getDate() + 1);
+      next.setHours(startH, 0, 0, 0);
+    }
+    return next.getTime();
+  }
+
+  // Overnight window (e.g. 22:00 to 06:00)
+  if (minsOfDay >= startMins || minsOfDay <= endMins) return timestamp;
+  const next = new Date(timestamp);
+  next.setHours(startH, 0, 0, 0);
+  return next.getTime();
+}
 
 export function applyJitterMs(baseMs: number, jitterPercent = 0, rng = Math.random): number {
   if (jitterPercent <= 0) return baseMs;
@@ -237,6 +274,15 @@ export class SchedulerEngine {
     const nextSlotByPlatform = new Map<PlatformType, number>();
 
     for (const job of dueJobs) {
+      // Enforce daily Allowed Sending Hours window before dispatching
+      if (job.timeWindow?.enabled) {
+        const clampedNow = clampToTimeWindow(now, job.timeWindow);
+        if (clampedNow > now) {
+          deferredUpdates.set(job.id, clampedNow);
+          continue;
+        }
+      }
+
       const cooldownUntil = this.platformCooldownUntil.get(job.platform) ?? 0;
       const platformBusy =
         this.activePlatformDispatches.has(job.platform) || now < cooldownUntil;
@@ -379,13 +425,16 @@ export class SchedulerEngine {
     const error = validate(draft);
     if (error) throw new Error(error);
     const accMeta = resolveDraftAccountMeta(draft);
-    const job = createJob({
+    const baseJob = createJob({
       ...draft,
       ...accMeta,
       recipient: draft.recipient.trim(),
       intervalMinutes: draft.mode === 'BURST_N' ? 0 : draft.intervalMinutes,
       jitterPercent: draft.jitterPercent ?? 0,
     });
+    const job: ScheduledJob = baseJob.timeWindow?.enabled
+      ? { ...baseJob, nextRunTimestamp: clampToTimeWindow(baseJob.nextRunTimestamp, baseJob.timeWindow) }
+      : baseJob;
     const nextList = this.staggerPlatformCollisions([...this.jobs, job]);
     this.commit(nextList);
     this.tick();
@@ -400,17 +449,20 @@ export class SchedulerEngine {
       const error = validate(draft);
       if (error) throw new Error(error);
       const accMeta = resolveDraftAccountMeta(draft);
+      const baseJob = createJob(
+        {
+          ...draft,
+          ...accMeta,
+          recipient: draft.recipient.trim(),
+          intervalMinutes: draft.mode === 'BURST_N' ? 0 : draft.intervalMinutes,
+          jitterPercent: draft.jitterPercent ?? 0,
+        },
+        now,
+      );
       created.push(
-        createJob(
-          {
-            ...draft,
-            ...accMeta,
-            recipient: draft.recipient.trim(),
-            intervalMinutes: draft.mode === 'BURST_N' ? 0 : draft.intervalMinutes,
-            jitterPercent: draft.jitterPercent ?? 0,
-          },
-          now,
-        ),
+        baseJob.timeWindow?.enabled
+          ? { ...baseJob, nextRunTimestamp: clampToTimeWindow(baseJob.nextRunTimestamp, baseJob.timeWindow) }
+          : baseJob,
       );
     }
     const nextList = this.staggerPlatformCollisions([...this.jobs, ...created]);
@@ -552,7 +604,11 @@ export class SchedulerEngine {
     this.patch(id, () => ({ status: 'RUNNING' }));
 
     const sender = pickSenderAccount(job.platform, job.accountId);
-    const resolvedBody = resolveTemplate(job.message, { recipient: job.recipient, now: Date.now() });
+    const resolvedBody = resolveTemplate(job.message, {
+      recipient: job.recipient,
+      currentCount: job.currentCount,
+      now: Date.now(),
+    });
 
     let res: SendResult;
     try {
@@ -562,7 +618,6 @@ export class SchedulerEngine {
     } finally {
       this.inFlight.delete(id);
       this.activePlatformDispatches.delete(platform);
-      this.platformCooldownUntil.set(platform, Date.now() + PLATFORM_DISPATCH_SPACING_MS);
     }
 
     const cur = this.jobs.find((j) => j.id === id);
@@ -575,10 +630,27 @@ export class SchedulerEngine {
     const done = currentCount >= cur.maxRepeats;
     const exhausted = !res.success && priorFails >= MAX_RETRIES;
 
-    const baseGap = cur.intervalMinutes > 0 ? cur.intervalMinutes * 60_000 : BURST_GAP_MS;
+    // 1s Rapid Burst uses exact 1,000ms gap between same-recipient bursts; cross-job spacing uses 3,000ms
+    const isOngoingBurst = cur.mode === 'BURST_N' && !done && !exhausted && res.success;
+    this.platformCooldownUntil.set(
+      platform,
+      now + (isOngoingBurst ? BURST_GAP_MS : PLATFORM_DISPATCH_SPACING_MS),
+    );
+
+    const baseGap = cur.mode === 'BURST_N' ? BURST_GAP_MS : cur.intervalMinutes > 0 ? cur.intervalMinutes * 60_000 : BURST_GAP_MS;
     const gap = res.success
-      ? applyJitterMs(baseGap, cur.jitterPercent ?? 0)
+      ? cur.mode === 'BURST_N'
+        ? BURST_GAP_MS
+        : applyJitterMs(baseGap, cur.jitterPercent ?? 0)
       : computeBackoffMs(attemptNumber);
+
+    const rawNextRun = now + gap;
+    const nextRunTimestamp =
+      done || exhausted
+        ? cur.nextRunTimestamp
+        : cur.mode === 'BURST_N'
+          ? rawNextRun
+          : clampToTimeWindow(rawNextRun, cur.timeWindow);
 
     const status = done
       ? 'COMPLETED'
@@ -614,7 +686,7 @@ export class SchedulerEngine {
       status,
       currentCount,
       logs: [...cur.logs, log].slice(-LOG_CAP),
-      nextRunTimestamp: done || exhausted ? cur.nextRunTimestamp : now + gap,
+      nextRunTimestamp,
     }));
 
     if (res.success) playDeliveryChime();
