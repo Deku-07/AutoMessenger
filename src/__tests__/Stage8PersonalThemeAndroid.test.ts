@@ -19,6 +19,7 @@ const {
   ThemeEngine,
   contrastRatio,
   deriveCssVariables,
+  mixHex,
   pickReadableInk,
 } = await import('../core/theme/ThemeEngine.ts');
 const { buildPersonalOAuthUrl, buildQrMatrix, generatePkcePair } = await import(
@@ -35,15 +36,60 @@ describe('ThemeEngine, Personal Account Logins & Android Target', () => {
     ThemeEngine.reset();
   });
 
-  it('validates WCAG AA contrast (>= 4.5:1) across all 6 preset palettes and persists custom themes', () => {
-    expect(PRESET_THEMES).toHaveLength(6);
+  it('validates WCAG AA contrast (>= 4.5:1) across all 13 dual-tone, prismatic & studio palettes and Liquid Glass variables', () => {
+    expect(PRESET_THEMES).toHaveLength(13);
+
+    const requiredNewIds = [
+      'cyberpunk',
+      'synthwave',
+      'aurora',
+      'eclipse',
+      'velvet',
+      'visionos',
+      'nebula',
+    ] as const;
+    for (const id of requiredNewIds) {
+      expect(PRESET_THEMES.some((p) => p.id === id), `Missing preset ${id}`).toBe(true);
+    }
+
     for (const preset of PRESET_THEMES) {
       const textContrast = contrastRatio('#e6e9ef', preset.obsidian);
-      expect(textContrast, `${preset.name} failed WCAG AA`).toBeGreaterThanOrEqual(4.5);
+      expect(textContrast, `${preset.name} body text failed WCAG AA`).toBeGreaterThanOrEqual(4.5);
 
-      const ink = pickReadableInk(preset.accent);
-      expect(contrastRatio(preset.accent, ink)).toBeGreaterThanOrEqual(4.5);
+      const primaryInk = pickReadableInk(preset.accent);
+      expect(
+        contrastRatio(preset.accent, primaryInk),
+        `${preset.name} primary accent failed WCAG AA`,
+      ).toBeGreaterThanOrEqual(4.5);
+
+      const secondary = preset.secondaryAccent ?? preset.accent;
+      const secondaryInk = pickReadableInk(secondary);
+      expect(
+        contrastRatio(secondary, secondaryInk),
+        `${preset.name} secondary accent failed WCAG AA`,
+      ).toBeGreaterThanOrEqual(4.5);
+
+      const midpoint = mixHex(preset.accent, secondary, 0.45);
+      const gradInk = pickReadableInk(midpoint);
+      expect(
+        contrastRatio(midpoint, gradInk),
+        `${preset.name} gradient midpoint failed WCAG AA`,
+      ).toBeGreaterThanOrEqual(4.5);
     }
+
+    const cyberpunk = PRESET_THEMES.find((p) => p.id === 'cyberpunk')!;
+    const cyberVars = deriveCssVariables(cyberpunk);
+    expect(cyberVars['--theme-accent']).toBe('#00f5d4');
+    expect(cyberVars['--theme-accent-2']).toBe('#f72585');
+    expect(cyberVars['--theme-gradient']).toBe('linear-gradient(135deg, #00f5d4 0%, #f72585 100%)');
+    expect(cyberVars['--bg-liquid-glass']).toContain('linear-gradient');
+
+    const vision = PRESET_THEMES.find((p) => p.id === 'visionos')!;
+    ThemeEngine.setTheme(vision, false);
+    expect(ThemeEngine.getTheme().style).toBe('liquid-glass');
+
+    ThemeEngine.setMaterialStyle('obsidian');
+    expect(ThemeEngine.getTheme().style).toBe('obsidian');
 
     const sapphire = PRESET_THEMES.find((p) => p.id === 'sapphire')!;
     ThemeEngine.setTheme(sapphire, false);

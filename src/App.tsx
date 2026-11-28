@@ -38,6 +38,7 @@ import { useGSAPAnimation } from './core/hooks/useGSAPAnimation';
 import { useScheduler } from './core/hooks/useScheduler';
 import { compileDripSequence } from './core/scheduler/DripSequenceEngine';
 import { buildBulkRecipientDrafts, parseRecipientList } from './core/templates/BatchParser';
+import { ThemeEngine } from './core/theme/ThemeEngine';
 import { ROTATE_ALL_ACCOUNTS, type DripStepDraft, type PlatformType } from './types';
 
 const iconProps = { size: 16, strokeWidth: 1.5 };
@@ -71,6 +72,7 @@ export default function App() {
   const engineMode = useSyncExternalStore(subscribeDemoMode, getEngineMode);
   const bridgeToasts = useSyncExternalStore(BrowserBridge.subscribeToasts, BrowserBridge.getToasts);
   const chimeOn = useSyncExternalStore(subscribeChime, isChimeEnabled);
+  const activeTheme = useSyncExternalStore(ThemeEngine.subscribe, ThemeEngine.getTheme);
   const { scopeRef, bouncePress } = useGSAPAnimation<HTMLElement>();
   const submitBtnRef = useRef<HTMLButtonElement | null>(null);
 
@@ -261,15 +263,25 @@ export default function App() {
           <button
             type="button"
             aria-label="Open theme customizer"
-            title="Themes & colors"
+            title="Themes, dual-tone & liquid glass"
             onClick={(e) => {
               bouncePress(e.currentTarget);
               setThemesOpen(true);
             }}
-            className="neu-btn hidden h-9 gap-2 px-3 text-xs sm:inline-flex"
+            className={`neu-btn hidden h-9 gap-2 px-3 text-xs sm:inline-flex ${
+              activeTheme.style === 'liquid-glass' ? 'theme-secondary-glow' : ''
+            }`}
           >
             <Palette {...iconProps} />
             <span>Themes</span>
+            <span
+              className="h-2.5 w-2.5 rounded-full border border-white/25"
+              style={{
+                background: activeTheme.prismatic
+                  ? activeTheme.gradient
+                  : `linear-gradient(135deg, ${activeTheme.accent} 50%, ${activeTheme.secondaryAccent ?? activeTheme.accent} 50%)`,
+              }}
+            />
           </button>
 
           <button

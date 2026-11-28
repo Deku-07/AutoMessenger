@@ -105,6 +105,15 @@ export interface WebSessionRecord {
   connectedAt?: number;
 }
 
+export interface SavedRecipient {
+  id: string; // uuid
+  name: string; // e.g. "A1", "Alex"
+  notes?: string;
+  platforms: Partial<Record<PlatformType, string>>; // e.g. { whatsapp: '+14155550123', instagram: '@a1_handle' }
+  createdAt: number;
+  updatedAt: number;
+}
+
 export interface InboundReply {
   platform: PlatformType;
   sender: string;

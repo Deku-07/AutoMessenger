@@ -85,13 +85,14 @@ export const JobCard = memo(function JobCard({
   }[job.status];
 
   const dashOffset = RING_CIRCUMFERENCE * (1 - progress);
+  const ringGradId = `ring-grad-${job.id}`;
 
   return (
     <article
       ref={scopeRef}
       data-job-id={job.id}
       className={`glass-neu-panel bg-glass shadow-neu platform-${job.platform} p-5 ${
-        running ? 'border-accent/50' : ''
+        running ? 'theme-secondary-glow border-accent/50' : ''
       }`}
     >
       <div className="grid gap-4 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center">
@@ -106,12 +107,12 @@ export const JobCard = memo(function JobCard({
               </span>
             )}
             {job.stepIndex && job.totalSteps && (
-              <span className="neu-keycap font-mono text-[10px] text-fg">
+              <span className="neu-keycap theme-secondary-glow font-mono text-[10px] text-fg">
                 Step {job.stepIndex}/{job.totalSteps}
               </span>
             )}
             {job.repliedAt ? (
-              <span className="neu-keycap border-accent-whatsapp/40 font-mono text-[10px] text-accent-whatsapp">
+              <span className="neu-keycap theme-secondary-glow border-accent-whatsapp/40 font-mono text-[10px] text-accent-whatsapp">
                 Replied · stopped
               </span>
             ) : (
@@ -169,6 +170,12 @@ export const JobCard = memo(function JobCard({
 
             <div className="relative h-11 w-11 shrink-0" aria-hidden="true">
               <svg viewBox="0 0 44 44" className="h-11 w-11 -rotate-90">
+                <defs>
+                  <linearGradient id={ringGradId} x1="0%" y1="0%" x2="100%" y2="100%">
+                    <stop offset="0%" stopColor="var(--theme-accent)" />
+                    <stop offset="100%" stopColor="var(--theme-accent-2)" />
+                  </linearGradient>
+                </defs>
                 <circle
                   cx="22"
                   cy="22"
@@ -182,7 +189,7 @@ export const JobCard = memo(function JobCard({
                   cy="22"
                   r={RING_R}
                   fill="none"
-                  stroke="var(--accent)"
+                  stroke={`url(#${ringGradId})`}
                   strokeWidth="3"
                   strokeLinecap="round"
                   strokeDasharray={RING_CIRCUMFERENCE}

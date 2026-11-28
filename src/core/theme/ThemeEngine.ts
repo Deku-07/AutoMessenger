@@ -5,6 +5,13 @@ const THEME_STORAGE_KEY = 'auto_messenger_theme_v1';
 
 export type ThemePresetId =
   | 'obsidian'
+  | 'cyberpunk'
+  | 'synthwave'
+  | 'aurora'
+  | 'eclipse'
+  | 'velvet'
+  | 'visionos'
+  | 'nebula'
   | 'sapphire'
   | 'amethyst'
   | 'emerald'
@@ -12,13 +19,19 @@ export type ThemePresetId =
   | 'solar'
   | 'custom';
 
+export type MaterialStyle = 'obsidian' | 'liquid-glass';
+
 export interface ThemePalette {
   id: ThemePresetId;
   name: string;
   description: string;
-  obsidian: string;     // Base ground hex, e.g. #0c1017
-  surfaceTint: string;  // Frosted glass upper-left tint hex, e.g. #1a2130
-  accent: string;       // Primary interactive accent hex
+  obsidian: string;          // Base canvas ground
+  surfaceTint: string;       // Upper panel frosted tint
+  accent: string;            // Primary interactive accent
+  secondaryAccent?: string;  // Secondary contrasting accent for glows/badges
+  gradient?: string;         // Multicolored gradient for active borders/buttons
+  prismatic?: boolean;       // True for 3-stop multicolored aurora/prismatic presets
+  style?: MaterialStyle;     // 'obsidian' | 'liquid-glass'
 }
 
 export const PRESET_THEMES: readonly ThemePalette[] = [
@@ -29,6 +42,88 @@ export const PRESET_THEMES: readonly ThemePalette[] = [
     obsidian: '#0c1017',
     surfaceTint: '#1a2130',
     accent: '#e6e9ef',
+    secondaryAccent: '#9aa3b2',
+    gradient: 'linear-gradient(135deg, #f3f5f9 0%, #c8d0de 100%)',
+    style: 'obsidian',
+  },
+  {
+    id: 'cyberpunk',
+    name: 'Cyberpunk Neon',
+    description: 'Electric Cyan & Hot Magenta',
+    obsidian: '#0b0c10',
+    surfaceTint: '#1f1c2c',
+    accent: '#00f5d4',
+    secondaryAccent: '#f72585',
+    gradient: 'linear-gradient(135deg, #00f5d4 0%, #f72585 100%)',
+    style: 'obsidian',
+  },
+  {
+    id: 'synthwave',
+    name: 'Tokyo Synthwave',
+    description: 'Deep Violet & Sunset Coral',
+    obsidian: '#0d0b18',
+    surfaceTint: '#211838',
+    accent: '#8b5cf6',
+    secondaryAccent: '#ff5400',
+    gradient: 'linear-gradient(135deg, #8b5cf6 0%, #ff5400 100%)',
+    style: 'obsidian',
+  },
+  {
+    id: 'aurora',
+    name: 'Hyper Aurora',
+    description: 'Electric Mint & Glacier Ice',
+    obsidian: '#061211',
+    surfaceTint: '#0d2925',
+    accent: '#10b981',
+    secondaryAccent: '#06b6d4',
+    gradient: 'linear-gradient(135deg, #10b981 0%, #06b6d4 100%)',
+    style: 'obsidian',
+  },
+  {
+    id: 'eclipse',
+    name: 'Solar Eclipse',
+    description: 'Amber Gold & Crimson Flame',
+    obsidian: '#140d0a',
+    surfaceTint: '#2b1710',
+    accent: '#f59e0b',
+    secondaryAccent: '#f43f5e',
+    gradient: 'linear-gradient(135deg, #f59e0b 0%, #f43f5e 100%)',
+    style: 'obsidian',
+  },
+  {
+    id: 'velvet',
+    name: 'Royal Velvet',
+    description: 'Deep Amethyst & Champagne Gold',
+    obsidian: '#0f0919',
+    surfaceTint: '#25143a',
+    accent: '#a855f7',
+    secondaryAccent: '#fbbf24',
+    gradient: 'linear-gradient(135deg, #a855f7 0%, #fbbf24 100%)',
+    style: 'obsidian',
+  },
+  {
+    id: 'visionos',
+    name: 'VisionOS Liquid Glass',
+    description: 'Apple spatial computing frosted glass & rainbow refraction',
+    obsidian: '#0c1017',
+    surfaceTint: '#161f2e',
+    accent: '#38bdf8',
+    secondaryAccent: '#ec4899',
+    gradient: 'linear-gradient(135deg, #ec4899 0%, #8b5cf6 50%, #06b6d4 100%)',
+    prismatic: true,
+    style: 'liquid-glass',
+  },
+  {
+    id: 'nebula',
+    name: 'Cosmic Nebula',
+    description: 'Interstellar Indigo, Orchid & Starlight Teal',
+    obsidian: '#080816',
+    surfaceTint: '#191838',
+    accent: '#6366f1',
+    secondaryAccent: '#d946ef',
+    gradient: 'linear-gradient(135deg, #6366f1 0%, #d946ef 50%, #14b8a6 100%)',
+    prismatic: true,
+    style: 'liquid-glass',
   },
   {
     id: 'sapphire',
@@ -37,6 +132,9 @@ export const PRESET_THEMES: readonly ThemePalette[] = [
     obsidian: '#0a1128',
     surfaceTint: '#132248',
     accent: '#00f2fe',
+    secondaryAccent: '#4facfe',
+    gradient: 'linear-gradient(135deg, #00f2fe 0%, #4facfe 100%)',
+    style: 'obsidian',
   },
   {
     id: 'amethyst',
@@ -45,6 +143,9 @@ export const PRESET_THEMES: readonly ThemePalette[] = [
     obsidian: '#120924',
     surfaceTint: '#241442',
     accent: '#d946ef',
+    secondaryAccent: '#8b5cf6',
+    gradient: 'linear-gradient(135deg, #d946ef 0%, #8b5cf6 100%)',
+    style: 'obsidian',
   },
   {
     id: 'emerald',
@@ -53,6 +154,9 @@ export const PRESET_THEMES: readonly ThemePalette[] = [
     obsidian: '#081a12',
     surfaceTint: '#103123',
     accent: '#10b981',
+    secondaryAccent: '#34d399',
+    gradient: 'linear-gradient(135deg, #10b981 0%, #34d399 100%)',
+    style: 'obsidian',
   },
   {
     id: 'crimson',
@@ -61,6 +165,9 @@ export const PRESET_THEMES: readonly ThemePalette[] = [
     obsidian: '#140a0c',
     surfaceTint: '#2b141a',
     accent: '#f43f5e',
+    secondaryAccent: '#fb7185',
+    gradient: 'linear-gradient(135deg, #f43f5e 0%, #fb7185 100%)',
+    style: 'obsidian',
   },
   {
     id: 'solar',
@@ -69,6 +176,9 @@ export const PRESET_THEMES: readonly ThemePalette[] = [
     obsidian: '#181308',
     surfaceTint: '#2f2410',
     accent: '#f59e0b',
+    secondaryAccent: '#fbbf24',
+    gradient: 'linear-gradient(135deg, #f59e0b 0%, #fbbf24 100%)',
+    style: 'obsidian',
   },
 ] as const;
 
@@ -122,27 +232,41 @@ export function contrastRatio(hexA: string, hexB: string): number {
   return (lighter + 0.05) / (darker + 0.05);
 }
 
-/** Picks high-contrast button ink (#0c1017 or #ffffff) meeting WCAG AA (>= 4.5:1) against accent. */
+/**
+ * Picks high-contrast button ink (#05070b or #ffffff) meeting WCAG AA (>= 4.5:1)
+ * across the entire luminance spectrum (including mid-tone violets, pinks, and emeralds).
+ */
 export function pickReadableInk(accentHex: string): string {
-  const darkInk = '#0c1017';
+  const darkInk = '#05070b';
   const lightInk = '#ffffff';
   return contrastRatio(accentHex, darkInk) >= contrastRatio(accentHex, lightInk) ? darkInk : lightInk;
 }
 
 export function deriveCssVariables(theme: ThemePalette): Record<string, string> {
+  const secondary = theme.secondaryAccent || theme.accent;
+  const gradient =
+    theme.gradient || `linear-gradient(135deg, ${theme.accent} 0%, ${secondary} 100%)`;
+  const midpoint = mixHex(theme.accent, secondary, 0.45);
+
   const [tr, tg, tb] = hexToRgb(theme.surfaceTint);
   const [loR, loG, loB] = hexToRgb(mixHex(theme.obsidian, theme.surfaceTint, 0.38));
   const [wellR, wellG, wellB] = hexToRgb(mixHex('#05070b', theme.obsidian, 0.75));
+  const [liqR, liqG, liqB] = hexToRgb(mixHex(theme.surfaceTint, theme.accent, 0.08));
 
   return {
     '--obsidian': theme.obsidian,
-    '--surface-glow': mixHex(theme.obsidian, theme.surfaceTint, 0.62),
+    '--surface-glow': mixHex(theme.obsidian, theme.surfaceTint, 0.65),
+    '--surface-glow-2': mixHex(theme.obsidian, secondary, 0.24),
     '--well': `rgba(${wellR}, ${wellG}, ${wellB}, 0.78)`,
     '--key-hi': mixHex(theme.obsidian, theme.surfaceTint, 0.72),
     '--key-lo': mixHex(theme.obsidian, theme.surfaceTint, 0.32),
     '--theme-accent': theme.accent,
+    '--theme-accent-2': secondary,
     '--theme-accent-ink': pickReadableInk(theme.accent),
+    '--theme-gradient': gradient,
+    '--theme-gradient-ink': pickReadableInk(midpoint),
     '--bg-glass': `linear-gradient(145deg, rgba(${tr}, ${tg}, ${tb}, 0.74), rgba(${loR}, ${loG}, ${loB}, 0.86))`,
+    '--bg-liquid-glass': `linear-gradient(145deg, rgba(${liqR}, ${liqG}, ${liqB}, 0.64), rgba(${loR}, ${loG}, ${loB}, 0.48))`,
   };
 }
 
@@ -160,6 +284,10 @@ function loadSavedTheme(): ThemePalette {
         obsidian: parsed.obsidian,
         surfaceTint: parsed.surfaceTint,
         accent: parsed.accent,
+        secondaryAccent: parsed.secondaryAccent ?? parsed.accent,
+        gradient: parsed.gradient,
+        prismatic: parsed.prismatic,
+        style: parsed.style === 'liquid-glass' ? 'liquid-glass' : 'obsidian',
       };
     }
   } catch {
@@ -176,10 +304,15 @@ function applyVariablesToDom(theme: ThemePalette, animate: boolean) {
   const root = document.documentElement;
   const vars = deriveCssVariables(theme);
 
-  // Gradient strings cannot be interpolated numerically by GSAP; apply immediately
+  root.dataset.material = theme.style === 'liquid-glass' ? 'liquid-glass' : 'obsidian';
+
+  // Complex CSS functions/gradients cannot be interpolated numerically by GSAP; apply immediately
   root.style.setProperty('--bg-glass', vars['--bg-glass']!);
+  root.style.setProperty('--bg-liquid-glass', vars['--bg-liquid-glass']!);
   root.style.setProperty('--well', vars['--well']!);
+  root.style.setProperty('--theme-gradient', vars['--theme-gradient']!);
   root.style.setProperty('--theme-accent-ink', vars['--theme-accent-ink']!);
+  root.style.setProperty('--theme-gradient-ink', vars['--theme-gradient-ink']!);
 
   const metaTheme = document.querySelector('meta[name="theme-color"]');
   if (metaTheme) metaTheme.setAttribute('content', theme.obsidian);
@@ -188,9 +321,11 @@ function applyVariablesToDom(theme: ThemePalette, animate: boolean) {
     gsap.to(root, {
       '--obsidian': vars['--obsidian'],
       '--surface-glow': vars['--surface-glow'],
+      '--surface-glow-2': vars['--surface-glow-2'],
       '--key-hi': vars['--key-hi'],
       '--key-lo': vars['--key-lo'],
       '--theme-accent': vars['--theme-accent'],
+      '--theme-accent-2': vars['--theme-accent-2'],
       duration: 0.36,
       ease: 'power2.out',
       overwrite: 'auto',
@@ -217,6 +352,10 @@ export const ThemeEngine = {
     }
     applyVariablesToDom(next, animate);
     listeners.forEach((fn) => fn());
+  },
+
+  setMaterialStyle(style: MaterialStyle): void {
+    ThemeEngine.setTheme({ ...activeTheme, style }, true);
   },
 
   reset(): void {

@@ -10,6 +10,7 @@ import {
 } from '../../types';
 import { AdapterRegistry, PLATFORMS, pickSenderAccount } from '../adapters/PlatformAdapters.ts';
 import { playDeliveryChime } from '../audio/SoundEffects.ts';
+import { RecipientDirectory } from '../recipients/RecipientDirectory.ts';
 import { VaultStorage } from '../security/VaultStorage.ts';
 import { resolveTemplate } from '../templates/SpintaxEngine.ts';
 import { StorageProvider, createJob, demoJobs } from './StorageProvider.ts';
@@ -424,6 +425,7 @@ export class SchedulerEngine {
   add = (draft: JobDraft) => {
     const error = validate(draft);
     if (error) throw new Error(error);
+    RecipientDirectory.autoCapture(draft.platform, draft.recipient);
     const accMeta = resolveDraftAccountMeta(draft);
     const baseJob = createJob({
       ...draft,
@@ -448,6 +450,7 @@ export class SchedulerEngine {
     for (const draft of drafts) {
       const error = validate(draft);
       if (error) throw new Error(error);
+      RecipientDirectory.autoCapture(draft.platform, draft.recipient);
       const accMeta = resolveDraftAccountMeta(draft);
       const baseJob = createJob(
         {

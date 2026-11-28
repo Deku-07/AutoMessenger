@@ -11,10 +11,11 @@ import {
   Upload,
   Users,
 } from 'lucide-react';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import { AdapterRegistry, PLATFORMS } from '../../core/adapters/PlatformAdapters';
 import { useGSAPAnimation } from '../../core/hooks/useGSAPAnimation';
 import { useNow, type useScheduler } from '../../core/hooks/useScheduler';
+import { RecipientDirectory } from '../../core/recipients/RecipientDirectory';
 import { canonicalRecipient } from '../../core/scheduler/SchedulerEngine';
 import type { PlatformType, ScheduledJob } from '../../types';
 import { JobCard } from './JobCard';
@@ -153,13 +154,20 @@ export function QueueMonitor({
     ['DONE', 'Completed', stats.COMPLETED],
   ];
 
+  const savedRecipients = useSyncExternalStore(
+    RecipientDirectory.subscribe,
+    RecipientDirectory.getAll,
+  );
+
   const recipientCount = useMemo(() => {
     const uniq = new Set<string>();
+    for (const s of savedRecipients) uniq.add(`saved:${s.id}`);
     for (const j of jobs) {
-      uniq.add(`${j.platform}:${canonicalRecipient(j.recipient)}`);
+      const matched = RecipientDirectory.findByPlatformHandle(j.platform, j.recipient);
+      if (!matched) uniq.add(`${j.platform}:${canonicalRecipient(j.recipient)}`);
     }
     return uniq.size;
-  }, [jobs]);
+  }, [savedRecipients, jobs]);
 
   const pausableCount = stats.SCHEDULED + stats.RETRYING;
   const resumableCount = stats.PAUSED + stats.FAILED;
