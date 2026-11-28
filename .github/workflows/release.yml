@@ -31,11 +31,11 @@ jobs:
       matrix:
         include:
           - platform: windows-latest
-            args: ''
+            args: '--bundles nsis'
           - platform: macos-latest
-            args: '--target universal-apple-darwin'
+            args: '--bundles app,dmg --target universal-apple-darwin'
           - platform: ubuntu-22.04
-            args: ''
+            args: '--bundles deb,appimage'
     runs-on: ${{ matrix.platform }}
     steps:
       - uses: actions/checkout@v4
@@ -68,7 +68,7 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
           tagName: ${{ github.ref_name || 'v1.0.0' }}
-          releaseName: 'Auto Messenger ${{ github.ref_name || ''v1.0.0'' }}'
+          releaseName: 'Auto Messenger ${{ github.ref_name }}'
           releaseBody: 'Standalone desktop installers: Windows NSIS (.exe) & MSI (.msi), macOS Universal (.dmg), and Linux (.AppImage / .deb).'
           releaseDraft: false
           prerelease: false

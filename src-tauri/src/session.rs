@@ -29,7 +29,7 @@ pub fn open_platform_login(app: AppHandle, platform: String) -> Result<String, S
             return Ok(label);
         }
 
-        let parsed_url: tauri::Url = url_str.parse().map_err(|e: url::ParseError| e.to_string())?;
+        let parsed_url = tauri::Url::parse(url_str).map_err(|e| e.to_string())?;
         let mut session_dir = app
             .path()
             .app_data_dir()
@@ -106,7 +106,7 @@ pub fn dispatch_dom_message(
         let (_, fallback_url) = portal_url(&platform)?;
         let label = format!("session-{}", platform);
         let nav_str = target_url.as_deref().unwrap_or(fallback_url);
-        let parsed_url: tauri::Url = nav_str.parse().map_err(|e: url::ParseError| e.to_string())?;
+        let parsed_url = tauri::Url::parse(nav_str).map_err(|e| e.to_string())?;
 
         let window = if let Some(existing) = app.get_webview_window(&label) {
             let _ = existing.navigate(parsed_url);

@@ -28,7 +28,13 @@
   },
   "bundle": {
     "active": true,
-    "targets": "all",
+    "targets": [
+      "nsis",
+      "deb",
+      "appimage",
+      "app",
+      "dmg"
+    ],
     "category": "Productivity",
     "shortDescription": "Cross-platform scheduled message dispatcher",
     "icon": [
