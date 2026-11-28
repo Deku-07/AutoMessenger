@@ -14,6 +14,19 @@ export const prefersReducedMotion = (): boolean =>
   typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 /**
+ * High-performance standalone bounce press animation for list items and buttons
+ * without creating per-component GSAP hooks/contexts.
+ */
+export const quickBounce = (target: EventTarget | HTMLElement | null): void => {
+  if (!target || !(target instanceof HTMLElement) || prefersReducedMotion()) return;
+  if ((target as HTMLButtonElement).disabled) return;
+  gsap
+    .timeline()
+    .to(target, { scale: 0.94, y: 1.5, duration: 0.08, ease: 'power2.in', overwrite: 'auto' })
+    .to(target, { scale: 1, y: 0, duration: 0.34, ease: 'back.out(2.6)', clearProps: 'transform' });
+};
+
+/**
  * Scoped GSAP timeline hook for React components.
  * Returns `scopeRef`, `timelineRef`, `createTimeline` (context-safe), and `bouncePress`
  * for tactile button spring-bounce choreography.

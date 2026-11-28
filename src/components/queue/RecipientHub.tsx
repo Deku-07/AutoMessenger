@@ -17,7 +17,7 @@ import {
   X,
   Zap,
 } from 'lucide-react';
-import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
+import { memo, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import { AdapterRegistry, PLATFORMS } from '../../core/adapters/PlatformAdapters';
 import { useGSAPAnimation } from '../../core/hooks/useGSAPAnimation';
 import {
@@ -82,7 +82,7 @@ function formatCadence(job: ScheduledJob): string {
   return `Every ${mins}m (${job.currentCount}/${job.maxRepeats})`;
 }
 
-export function RecipientHub({
+export const RecipientHub = memo(function RecipientHub({
   jobs,
   onComposeForRecipient,
   onTogglePause,
@@ -310,7 +310,7 @@ export function RecipientHub({
             return (
               <article
                 key={card.key}
-                className={`glass-neu-panel bg-glass shadow-neu platform-${primaryPlatform} space-y-4 p-5`}
+                className={`job-card-item glass-neu-panel bg-glass shadow-neu platform-${primaryPlatform} space-y-4 p-5`}
               >
                 {/* Contact Header & Multi-App Handle Badges */}
                 <div className="flex flex-wrap items-start justify-between gap-3 border-b border-hairline pb-3.5">
@@ -735,4 +735,4 @@ export function RecipientHub({
       )}
     </div>
   );
-}
+});

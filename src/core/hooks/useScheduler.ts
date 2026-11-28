@@ -1,21 +1,44 @@
-import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useMemo, useSyncExternalStore } from 'react';
 import type { JobStatus } from '../../types';
 import { scheduler } from '../scheduler/SchedulerEngine';
 
 /**
- * Localized 1s clock hook used ONLY inside live countdown components (`QueueClock`, active `JobCard`)
- * so `App.tsx` and the `Composer` form never re-render on clock ticks.
+ * High-efficiency centralized 1s clock store.
+ * Shares a single global timer across all active JobCard and QueueClock subscribers.
+ * Prevents timer thread thrashing and batches all 1-second countdown renders into a single frame.
  */
-export function useNow(enabled = true, intervalMs = 1000): number {
-  const [now, setNow] = useState(Date.now);
+class SharedClock {
+  private now: number = Date.now();
+  private subscribers = new Set<() => void>();
+  private timerId: ReturnType<typeof setInterval> | null = null;
 
-  useEffect(() => {
-    if (!enabled) return;
-    const id = setInterval(() => setNow(Date.now()), intervalMs);
-    return () => clearInterval(id);
-  }, [enabled, intervalMs]);
+  public getSnapshot = (): number => this.now;
 
-  return now;
+  public subscribe = (onStoreChange: () => void): (() => void) => {
+    this.subscribers.add(onStoreChange);
+    if (this.subscribers.size === 1 && !this.timerId) {
+      this.timerId = setInterval(() => {
+        this.now = Date.now();
+        this.subscribers.forEach((cb) => cb());
+      }, 1000);
+    }
+    return () => {
+      this.subscribers.delete(onStoreChange);
+      if (this.subscribers.size === 0 && this.timerId) {
+        clearInterval(this.timerId);
+        this.timerId = null;
+      }
+    };
+  };
+}
+
+export const sharedClock = new SharedClock();
+const noopSubscribe = () => () => {};
+
+export function useNow(enabled = true, _intervalMs = 1000): number {
+  const subscribe = enabled ? sharedClock.subscribe : noopSubscribe;
+  const getSnapshot = enabled ? sharedClock.getSnapshot : Date.now;
+  return useSyncExternalStore(subscribe, getSnapshot);
 }
 
 export function useScheduler() {
@@ -48,7 +71,7 @@ export function useScheduler() {
     return { total: jobs.length, ...byStatus, delivered, nextJob };
   }, [jobs]);
 
-  const exportLogs = (format: 'json' | 'csv') => {
+  const exportLogs = useCallback((format: 'json' | 'csv') => {
     const content = scheduler.formatAuditExport(format);
     const mime = format === 'json' ? 'application/json' : 'text/csv;charset=utf-8';
     const blob = new Blob([content], { type: mime });
@@ -58,11 +81,11 @@ export function useScheduler() {
     a.download = `auto-messenger-audit-${new Date().toISOString().slice(0, 10)}.${format}`;
     a.click();
     URL.revokeObjectURL(url);
-  };
+  }, []);
 
-  const simulateReply = (jobId: string) => {
+  const simulateReply = useCallback((jobId: string) => {
     scheduler.markAsReplied(jobId);
-  };
+  }, []);
 
   return {
     jobs,

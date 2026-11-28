@@ -1,7 +1,7 @@
 import { Clock3, MessageSquareOff, MessageSquareReply, Pause, Play, Trash2, Zap } from 'lucide-react';
 import { memo } from 'react';
 import { AdapterRegistry } from '../../core/adapters/PlatformAdapters';
-import { useGSAPAnimation } from '../../core/hooks/useGSAPAnimation';
+import { quickBounce } from '../../core/hooks/useGSAPAnimation';
 import { useNow } from '../../core/hooks/useScheduler';
 import { BURST_GAP_MS, computeBackoffMs } from '../../core/scheduler/SchedulerEngine';
 import { hasTemplateTokens, resolveTemplate } from '../../core/templates/TemplateEngine';
@@ -70,7 +70,6 @@ export const JobCard = memo(function JobCard({
   onRunNow,
   onSimulateReply,
 }: JobCardProps) {
-  const { scopeRef, bouncePress } = useGSAPAnimation<HTMLElement>();
   const liveTick = job.status === 'SCHEDULED' || job.status === 'RETRYING';
   const now = useNow(liveTick, 1000);
   const progress = getRingProgress(job, now);
@@ -93,9 +92,8 @@ export const JobCard = memo(function JobCard({
 
   return (
     <article
-      ref={scopeRef}
       data-job-id={job.id}
-      className={`glass-neu-panel bg-glass shadow-neu platform-${job.platform} p-5 ${
+      className={`job-card-item glass-neu-panel bg-glass shadow-neu platform-${job.platform} p-5 ${
         running ? 'theme-secondary-glow border-accent/50' : ''
       }`}
     >
@@ -125,7 +123,7 @@ export const JobCard = memo(function JobCard({
                 role="switch"
                 aria-checked={Boolean(job.stopOnReply)}
                 onClick={(e) => {
-                  bouncePress(e.currentTarget);
+                  quickBounce(e.currentTarget);
                   onToggleStopOnReply(job.id);
                 }}
                 title="Toggle auto-stop when recipient replies in chat"
@@ -239,7 +237,7 @@ export const JobCard = memo(function JobCard({
                 aria-label="Mark as replied and halt sequence"
                 title="Mark as Replied (Halt Sequence)"
                 onClick={(e) => {
-                  bouncePress(e.currentTarget);
+                  quickBounce(e.currentTarget);
                   (onMarkReplied ?? onSimulateReply)?.(job.id);
                 }}
               >
@@ -254,7 +252,7 @@ export const JobCard = memo(function JobCard({
               title="Run immediately"
               disabled={done || running}
               onClick={(e) => {
-                bouncePress(e.currentTarget);
+                quickBounce(e.currentTarget);
                 onRunNow(job.id);
               }}
             >
@@ -267,7 +265,7 @@ export const JobCard = memo(function JobCard({
               title={pausedOrFailed ? 'Resume job' : 'Pause job'}
               disabled={done}
               onClick={(e) => {
-                bouncePress(e.currentTarget);
+                quickBounce(e.currentTarget);
                 onTogglePause(job.id);
               }}
             >
@@ -279,7 +277,7 @@ export const JobCard = memo(function JobCard({
               aria-label="Delete job"
               title="Delete job"
               onClick={(e) => {
-                bouncePress(e.currentTarget);
+                quickBounce(e.currentTarget);
                 onDelete(job.id);
               }}
             >

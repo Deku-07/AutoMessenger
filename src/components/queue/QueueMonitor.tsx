@@ -11,9 +11,9 @@ import {
   Upload,
   Users,
 } from 'lucide-react';
-import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
+import { memo, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import { AdapterRegistry, PLATFORMS } from '../../core/adapters/PlatformAdapters';
-import { useGSAPAnimation } from '../../core/hooks/useGSAPAnimation';
+import { prefersReducedMotion, useGSAPAnimation } from '../../core/hooks/useGSAPAnimation';
 import { useNow, type useScheduler } from '../../core/hooks/useScheduler';
 import { RecipientDirectory } from '../../core/recipients/RecipientDirectory';
 import { canonicalRecipient } from '../../core/scheduler/SchedulerEngine';
@@ -56,7 +56,7 @@ function QueueClock({ totalJobs }: { totalJobs: number }) {
   );
 }
 
-export function QueueMonitor({
+export const QueueMonitor = memo(function QueueMonitor({
   jobs,
   stats,
   viewMode: controlledViewMode,
@@ -129,6 +129,7 @@ export function QueueMonitor({
     fresh.forEach((el) => {
       el.dataset.entered = '1';
     });
+    if (prefersReducedMotion()) return;
     createTimeline().fromTo(
       fresh,
       { autoAlpha: 0, y: 14 },
@@ -484,4 +485,4 @@ export function QueueMonitor({
       )}
     </section>
   );
-}
+});

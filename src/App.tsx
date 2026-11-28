@@ -12,7 +12,7 @@ import {
   VolumeX,
   X,
 } from 'lucide-react';
-import { useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { useCallback, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { AnalyticsDashboard } from './components/analytics/AnalyticsDashboard';
 import { DispatchModeSelector } from './components/composer/DispatchModeSelector';
 import { MessageInput } from './components/composer/MessageInput';
@@ -102,6 +102,22 @@ export default function App() {
   const [batchOpen, setBatchOpen] = useState(false);
   const [analyticsOpen, setAnalyticsOpen] = useState(false);
   const [themesOpen, setThemesOpen] = useState(false);
+
+  const handleComposeForRecipient = useCallback(
+    (targetPlatform: PlatformType, targetRecipient: string) => {
+      setPlatform(targetPlatform);
+      setBulkMode(false);
+      setRecipient(targetRecipient);
+      setError(null);
+      setMobilePane('compose');
+      requestAnimationFrame(() => {
+        document.getElementById('message-input')?.focus();
+      });
+    },
+    [],
+  );
+
+  const handleOpenBatchImport = useCallback(() => setBatchOpen(true), []);
 
   const bulkParsed = useMemo(
     () => (bulkMode ? parseRecipientList(recipient, platform) : { valid: [], invalid: [] }),
@@ -452,16 +468,7 @@ export default function App() {
             stats={activeStats}
             viewMode={queueViewMode}
             onViewModeChange={setQueueViewMode}
-            onComposeForRecipient={(targetPlatform, targetRecipient) => {
-              setPlatform(targetPlatform);
-              setBulkMode(false);
-              setRecipient(targetRecipient);
-              setError(null);
-              setMobilePane('compose');
-              requestAnimationFrame(() => {
-                document.getElementById('message-input')?.focus();
-              });
-            }}
+            onComposeForRecipient={handleComposeForRecipient}
             onTogglePause={togglePauseJob}
             onToggleStopOnReply={toggleStopOnReplyJob}
             onMarkReplied={markJobReplied}
@@ -473,7 +480,7 @@ export default function App() {
             onSimulateReply={simulateReply}
             onResetDemo={resetDemoJobs}
             onExportLogs={exportLogs}
-            onOpenBatchImport={() => setBatchOpen(true)}
+            onOpenBatchImport={handleOpenBatchImport}
           />
         </div>
       </div>

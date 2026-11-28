@@ -292,7 +292,7 @@ describe('Stage 9: Zero-API Embedded Browser Sessions, DOM Automation & Web Brid
     const root = process.cwd();
     const mainRs = readFileSync(`${root}/src-tauri/src/main.rs`).toString('utf8');
     expect(mainRs).toContain('WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS');
-    expect(mainRs).toContain('--disable-gpu-compositing');
+    expect(mainRs).toContain('--enable-gpu-rasterization');
 
     const cargoToml = readFileSync(`${root}/src-tauri/Cargo.toml`).toString('utf8');
     expect(cargoToml).toContain('"devtools"');
