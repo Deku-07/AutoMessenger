@@ -1,0 +1,36 @@
+@import "tailwindcss";
+@config "../tailwind.config.cjs";
+
+/* Tokens live in styles/glass-neumorphism.css; this maps them to Tailwind utilities
+   (bg-obsidian, bg-glass, shadow-neu, border-accent-whatsapp, text-fg-2, font-mono, ...). */
+@theme inline {
+  --color-obsidian: var(--obsidian);
+  --color-well: var(--well);
+  --color-fg: var(--fg);
+  --color-fg-2: var(--fg-2);
+  --color-fg-3: var(--fg-3);
+  --color-hairline: var(--hairline);
+  --color-accent: var(--accent);
+  --color-accent-2: var(--accent-2);
+  --color-accent-whatsapp: var(--whatsapp);
+  --color-accent-instagram: var(--instagram);
+  --color-accent-instagram-2: var(--instagram-2);
+  --color-accent-facebook: var(--facebook);
+  --color-accent-tiktok: var(--tiktok);
+  --color-accent-tiktok-2: var(--tiktok-2);
+  --color-accent-x: var(--x);
+  --color-whatsapp: var(--whatsapp);
+  --color-instagram: var(--instagram);
+  --color-instagram-2: var(--instagram-2);
+  --color-facebook: var(--facebook);
+  --color-tiktok: var(--tiktok);
+  --color-tiktok-2: var(--tiktok-2);
+  --color-x: var(--x);
+  --background-image-glass: var(--bg-glass);
+  --shadow-neu: var(--shadow-neu);
+  --shadow-neu-inset: var(--shadow-neu-inset);
+  --shadow-neu-btn: var(--shadow-neu-btn);
+  --font-sans: var(--sans);
+  --font-mono: var(--mono);
+  --ease-out: var(--ease);
+}

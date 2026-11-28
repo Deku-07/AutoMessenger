@@ -1,0 +1,253 @@
+import type { PlatformType, SendResult, WebSessionRecord } from '../../../types';
+import { makeReceipt, sendFailure } from '../real/shared.ts';
+
+const WEB_SESSIONS_KEY = 'auto_messenger_web_sessions_v1';
+
+export const PLATFORM_WEB_PORTALS: Record<PlatformType, string> = {
+  whatsapp: 'https://web.whatsapp.com',
+  instagram: 'https://www.instagram.com/direct/inbox/',
+  facebook: 'https://www.messenger.com',
+  tiktok: 'https://www.tiktok.com/messages',
+  x: 'https://x.com/messages',
+};
+
+export interface BridgeToast {
+  id: string;
+  platform: PlatformType;
+  recipient: string;
+  deepLinkUrl: string;
+  copiedToClipboard: boolean;
+  createdAt: number;
+}
+
+interface TauriInternals {
+  invoke: <T = unknown>(cmd: string, args?: Record<string, unknown>) => Promise<T>;
+}
+
+export const getTauriBridge = (): TauriInternals | null =>
+  typeof window !== 'undefined'
+    ? ((window as unknown as { __TAURI_INTERNALS__?: TauriInternals }).__TAURI_INTERNALS__ ?? null)
+    : null;
+
+export const isTauriDesktop = (): boolean => getTauriBridge() !== null;
+
+const defaultSessions = (): Record<PlatformType, WebSessionRecord> => ({
+  whatsapp: { connected: false, handle: 'WhatsApp Web' },
+  instagram: { connected: false, handle: 'Instagram Direct' },
+  facebook: { connected: false, handle: 'Messenger Web' },
+  tiktok: { connected: false, handle: 'TikTok Messages' },
+  x: { connected: false, handle: 'X Messages' },
+});
+
+function loadSessions(): Record<PlatformType, WebSessionRecord> {
+  if (typeof localStorage === 'undefined') return defaultSessions();
+  const raw = localStorage.getItem(WEB_SESSIONS_KEY);
+  if (!raw) return defaultSessions();
+  try {
+    const parsed = JSON.parse(raw) as Partial<Record<PlatformType, WebSessionRecord>>;
+    return { ...defaultSessions(), ...parsed };
+  } catch {
+    return defaultSessions();
+  }
+}
+
+let sessionStore: Record<PlatformType, WebSessionRecord> = loadSessions();
+let toasts: BridgeToast[] = [];
+const sessionListeners = new Set<() => void>();
+const toastListeners = new Set<() => void>();
+
+function persistSessions() {
+  if (typeof localStorage !== 'undefined') {
+    localStorage.setItem(WEB_SESSIONS_KEY, JSON.stringify(sessionStore));
+  }
+  sessionListeners.forEach((fn) => fn());
+}
+
+/** Builds official click-to-chat / web deep-link URLs for zero-API browser fallback. */
+export function buildDeepLinkUrl(platform: PlatformType, recipient: string, message: string): string {
+  const clean = recipient.trim();
+  const encodedText = encodeURIComponent(message);
+
+  switch (platform) {
+    case 'whatsapp': {
+      const digits = clean.replace(/[^\d]/g, '');
+      return `https://wa.me/${digits}?text=${encodedText}`;
+    }
+    case 'instagram': {
+      const handle = clean.replace(/^@/, '');
+      // If handle is a placeholder or empty, open direct inbox; otherwise open recipient profile or inbox
+      return handle && handle !== 'studio_test'
+        ? `https://www.instagram.com/${encodeURIComponent(handle)}/`
+        : 'https://www.instagram.com/direct/inbox/';
+    }
+    case 'facebook': {
+      const target = clean.replace(/^@/, '');
+      // Stay on messenger.com so cookies and session state from web login are preserved
+      return target && target !== 'messenger.test'
+        ? `https://www.messenger.com/t/${encodeURIComponent(target)}`
+        : 'https://www.messenger.com';
+    }
+    case 'x': {
+      const handle = clean.replace(/^@/, '');
+      return `https://x.com/messages/compose?recipient_id=${encodeURIComponent(handle)}&text=${encodedText}`;
+    }
+    case 'tiktok': {
+      const handle = clean.replace(/^@/, '');
+      return `https://www.tiktok.com/@${encodeURIComponent(handle)}`;
+    }
+  }
+}
+
+export const WebSessionStore = {
+  getAll: (): Record<PlatformType, WebSessionRecord> => sessionStore,
+
+  get: (platform: PlatformType): WebSessionRecord => sessionStore[platform],
+
+  setSession(platform: PlatformType, record: WebSessionRecord): void {
+    sessionStore = { ...sessionStore, [platform]: record };
+    persistSessions();
+  },
+
+  reset(): void {
+    sessionStore = defaultSessions();
+    persistSessions();
+  },
+
+  subscribe(fn: () => void): () => void {
+    sessionListeners.add(fn);
+    return () => void sessionListeners.delete(fn);
+  },
+
+  async openLoginWindow(platform: PlatformType, handleHint?: string): Promise<WebSessionRecord> {
+    const tauri = getTauriBridge();
+    if (tauri) {
+      await tauri.invoke('open_platform_login', { platform });
+    } else if (typeof window !== 'undefined') {
+      window.open(
+        PLATFORM_WEB_PORTALS[platform],
+        `automsg_session_${platform}`,
+        'noopener,noreferrer,width=1040,height=740',
+      );
+    }
+    const next: WebSessionRecord = {
+      connected: true,
+      handle: handleHint?.trim() || `${sessionStore[platform].handle} (Logged in)`,
+      connectedAt: Date.now(),
+    };
+    WebSessionStore.setSession(platform, next);
+    return next;
+  },
+
+  async refreshStatus(platform: PlatformType): Promise<boolean> {
+    const tauri = getTauriBridge();
+    if (tauri) {
+      try {
+        const ok = await tauri.invoke<boolean>('check_session_status', { platform });
+        WebSessionStore.setSession(platform, {
+          ...sessionStore[platform],
+          connected: Boolean(ok),
+        });
+        return Boolean(ok);
+      } catch {
+        return sessionStore[platform].connected;
+      }
+    }
+    return sessionStore[platform].connected;
+  },
+};
+
+export const BrowserBridge = {
+  getToasts: (): BridgeToast[] => toasts,
+
+  dismissToast(id: string): void {
+    toasts = toasts.filter((t) => t.id !== id);
+    toastListeners.forEach((fn) => fn());
+  },
+
+  clearToasts(): void {
+    toasts = [];
+    toastListeners.forEach((fn) => fn());
+  },
+
+  subscribeToasts(fn: () => void): () => void {
+    toastListeners.add(fn);
+    return () => void toastListeners.delete(fn);
+  },
+
+  /**
+   * Dispatches via native Tauri multi-webview DOM automation when inside the desktop app,
+   * or falls back to Clipboard + Deep-Link helper with visual toast in browser/PWA mode.
+   */
+  async dispatchEmbeddedOrFallback(opts: {
+    platform: PlatformType;
+    recipient: string;
+    message: string;
+    targetUrl: string;
+    domScript: string;
+    receiptPrefix: string;
+    forceDeepLink?: boolean;
+  }): Promise<SendResult> {
+    if (!opts.message.trim()) return sendFailure('Message is empty');
+
+    const tauri = getTauriBridge();
+    if (tauri && !opts.forceDeepLink) {
+      try {
+        const receiptId = await tauri.invoke<string>('dispatch_dom_message', {
+          platform: opts.platform,
+          recipient: opts.recipient.trim(),
+          message: opts.message,
+          targetUrl: opts.targetUrl,
+          script: opts.domScript,
+        });
+        return {
+          success: true,
+          messageId: receiptId || makeReceipt(opts.receiptPrefix),
+          timestamp: Date.now(),
+          tag: '[EMBEDDED_WEB]',
+        };
+      } catch (err) {
+        return sendFailure(err instanceof Error ? err.message : String(err));
+      }
+    }
+
+    // PWA / Pure Web Browser Fallback: Clipboard + Deep-Link helper
+    const deepLinkUrl = buildDeepLinkUrl(opts.platform, opts.recipient, opts.message);
+    let copied = false;
+
+    if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+      try {
+        await navigator.clipboard.writeText(opts.message);
+        copied = true;
+      } catch {
+        copied = false;
+      }
+    }
+
+    if (typeof window !== 'undefined' && typeof window.open === 'function') {
+      try {
+        window.open(deepLinkUrl, '_blank', 'noopener,noreferrer');
+      } catch {
+        /* popup blocked; user can click toast link */
+      }
+    }
+
+    const toast: BridgeToast = {
+      id: crypto.randomUUID(),
+      platform: opts.platform,
+      recipient: opts.recipient.trim(),
+      deepLinkUrl,
+      copiedToClipboard: copied,
+      createdAt: Date.now(),
+    };
+    toasts = [toast, ...toasts].slice(0, 4);
+    toastListeners.forEach((fn) => fn());
+
+    return {
+      success: true,
+      messageId: makeReceipt(opts.receiptPrefix),
+      timestamp: Date.now(),
+      simulated: !tauri,
+      tag: opts.forceDeepLink ? '[DEEP_LINK]' : '[WEB_BRIDGE]',
+    };
+  },
+};

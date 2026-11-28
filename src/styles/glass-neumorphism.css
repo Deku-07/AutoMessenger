@@ -1,0 +1,295 @@
+/* Glass-Neumorphic design system
+   Obsidian surface, frosted panels with a specular top-left rim, sunken wells, extruded keys.
+   Chrome stays neutral; platform hues only appear through --accent on dots, ink and fills. */
+
+:root {
+  color-scheme: dark;
+
+  /* Neutral ramp (cool graphite, tinted toward the obsidian ground) */
+  --obsidian: #0c1017;
+  --surface-glow: #141b28;
+  --well: rgba(9, 13, 20, 0.75);
+  --key-hi: #1b2230;
+  --key-lo: #121821;
+  --hairline: rgba(255, 255, 255, 0.07);
+  --theme-accent: #e6e9ef;
+  --theme-accent-ink: #0c1017;
+
+  /* Text roles */
+  --fg: #e6e9ef;
+  --fg-2: #9aa3b2;
+  --fg-3: #5f6878;
+
+  /* Platform brand accents */
+  --whatsapp: #25d366;
+  --instagram: #e1306c;
+  --instagram-2: #f77737;
+  --facebook: #1877f2;
+  --tiktok: #00f2fe;
+  --tiktok-2: #fe2c55;
+  --x: #e7e9ea;
+
+  /* Default accent (overridden per platform scope) */
+  --accent: var(--theme-accent);
+  --accent-2: var(--accent);
+
+  /* Reusable glass & neumorphic elevation tokens */
+  --bg-glass: linear-gradient(145deg, rgba(26, 33, 48, 0.72), rgba(15, 20, 30, 0.84));
+  --shadow-neu:
+    12px 12px 28px rgba(0, 0, 0, 0.65),
+    -6px -6px 18px rgba(255, 255, 255, 0.025),
+    inset 0 1px 1px rgba(255, 255, 255, 0.14);
+  --shadow-neu-inset:
+    inset 4px 4px 9px rgba(0, 0, 0, 0.75),
+    inset -2px -2px 6px rgba(255, 255, 255, 0.03);
+  --shadow-neu-btn:
+    5px 5px 12px rgba(0, 0, 0, 0.6),
+    -3px -3px 9px rgba(255, 255, 255, 0.035),
+    inset 0 1px 0 rgba(255, 255, 255, 0.08);
+
+  --sans: "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, "Helvetica Neue", sans-serif;
+  --mono: ui-monospace, "Cascadia Mono", "SF Mono", Consolas, monospace;
+  --ease: cubic-bezier(0.2, 0, 0, 1);
+}
+
+@layer base {
+  html {
+    background: var(--obsidian);
+  }
+
+  body {
+    min-height: 100dvh;
+    color: var(--fg);
+    font-family: var(--sans);
+    /* One-neutral tone shift so the frosted panels have depth to refract */
+    background: radial-gradient(120% 80% at 15% 0%, var(--surface-glow) 0%, var(--obsidian) 60%) fixed;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  ::selection {
+    background: rgba(231, 233, 234, 0.18);
+  }
+}
+
+@layer components {
+  /* Main cards & containers */
+  .glass-neu-panel {
+    position: relative;
+    isolation: isolate;
+    border-radius: 20px;
+    background: var(--bg-glass);
+    -webkit-backdrop-filter: blur(20px) saturate(140%);
+    backdrop-filter: blur(20px) saturate(140%);
+    border: 1px solid rgba(255, 255, 255, 0.09);
+    box-shadow:
+      12px 12px 28px rgba(0, 0, 0, 0.65),
+      -6px -6px 18px rgba(255, 255, 255, 0.025),
+      inset 0 1px 1px rgba(255, 255, 255, 0.14);
+  }
+
+  /* Specular rim: light catches the top-left edge and fades out across the border */
+  .glass-neu-panel::before {
+    content: "";
+    position: absolute;
+    inset: -1px;
+    z-index: -1;
+    padding: 1px;
+    border-radius: inherit;
+    pointer-events: none;
+    background: linear-gradient(145deg, rgba(255, 255, 255, 0.22), rgba(255, 255, 255, 0) 40%);
+    -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+    -webkit-mask-composite: xor;
+    mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
+  }
+
+  /* Sunken wells: inputs, textareas, time wells, progress tracks */
+  .neu-inset {
+    border-radius: 12px;
+    color: var(--fg);
+    background: var(--well);
+    border: 1px solid rgba(255, 255, 255, 0.04);
+    box-shadow:
+      inset 4px 4px 9px rgba(0, 0, 0, 0.75),
+      inset -2px -2px 6px rgba(255, 255, 255, 0.03);
+    transition: border-color 160ms var(--ease);
+  }
+
+  .neu-inset::placeholder {
+    color: var(--fg-3);
+  }
+
+  .neu-inset:focus-visible,
+  .neu-inset:focus-within {
+    outline: none;
+    border-color: rgba(255, 255, 255, 0.16);
+  }
+
+  /* Tactile extruded keys */
+  .neu-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    height: 36px;
+    padding: 0 14px;
+    border-radius: 10px;
+    font: 500 13px/1 var(--sans);
+    color: var(--fg);
+    cursor: pointer;
+    user-select: none;
+    background: linear-gradient(145deg, var(--key-hi), var(--key-lo));
+    border: 1px solid var(--hairline);
+    box-shadow:
+      5px 5px 12px rgba(0, 0, 0, 0.6),
+      -3px -3px 9px rgba(255, 255, 255, 0.035),
+      inset 0 1px 0 rgba(255, 255, 255, 0.08);
+    transition:
+      transform 120ms var(--ease),
+      box-shadow 160ms var(--ease),
+      border-color 160ms var(--ease),
+      color 160ms var(--ease);
+  }
+
+  .neu-btn:hover {
+    color: #fff;
+    border-color: rgba(255, 255, 255, 0.12);
+  }
+
+  .neu-btn:active {
+    transform: translateY(1px) scale(0.985);
+    background: linear-gradient(145deg, var(--key-lo), #161c27);
+    box-shadow:
+      inset 3px 3px 7px rgba(0, 0, 0, 0.7),
+      inset -2px -2px 5px rgba(255, 255, 255, 0.03);
+  }
+
+  .neu-btn:focus-visible {
+    outline: 2px solid rgba(231, 233, 234, 0.5);
+    outline-offset: 2px;
+  }
+
+  .neu-btn:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+    transform: none;
+  }
+
+  /* Primary key: uses theme accent with WCAG-contrasted ink */
+  .neu-btn--primary {
+    color: var(--theme-accent-ink);
+    background: linear-gradient(
+      145deg,
+      color-mix(in srgb, var(--theme-accent) 96%, #ffffff),
+      color-mix(in srgb, var(--theme-accent) 82%, #000000)
+    );
+  }
+
+  .neu-btn--primary:hover {
+    color: var(--theme-accent-ink);
+  }
+
+  .neu-btn--primary:active {
+    background: linear-gradient(
+      145deg,
+      color-mix(in srgb, var(--theme-accent) 78%, #000000),
+      color-mix(in srgb, var(--theme-accent) 90%, #ffffff)
+    );
+  }
+
+  /* Platform scopes: set on any ancestor, consumed via var(--accent) */
+  .platform-whatsapp { --accent: var(--whatsapp); --accent-2: var(--whatsapp); }
+  .platform-instagram { --accent: var(--instagram); --accent-2: var(--instagram-2); }
+  .platform-facebook { --accent: var(--facebook); --accent-2: var(--facebook); }
+  .platform-tiktok { --accent: var(--tiktok); --accent-2: var(--tiktok-2); }
+  .platform-x { --accent: var(--x); --accent-2: var(--x); }
+
+  /* Signature: a hard-split brand dot (two-tone brands show both colours, no blend) */
+  .platform-dot {
+    flex: none;
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: linear-gradient(135deg, var(--accent) 50%, var(--accent-2) 50%);
+  }
+
+  .platform-ink {
+    color: var(--accent);
+  }
+
+  .platform-fill {
+    background: var(--accent);
+  }
+
+  /* Latched / selected key state for platform & mode tabs */
+  .neu-btn--active {
+    color: #fff;
+    background: linear-gradient(145deg, var(--key-lo), #161d29);
+    border-color: color-mix(in srgb, var(--accent) 45%, rgba(255, 255, 255, 0.12));
+    box-shadow:
+      inset 3px 3px 7px rgba(0, 0, 0, 0.72),
+      inset -2px -2px 5px rgba(255, 255, 255, 0.03);
+  }
+
+  /* Tactile range slider for interval selection */
+  .neu-slider {
+    -webkit-appearance: none;
+    appearance: none;
+    height: 8px;
+    border-radius: 8px;
+    background: var(--well);
+    border: 1px solid rgba(255, 255, 255, 0.04);
+    box-shadow: var(--shadow-neu-inset);
+    cursor: pointer;
+  }
+
+  .neu-slider::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    appearance: none;
+    width: 18px;
+    height: 18px;
+    border-radius: 6px;
+    background: linear-gradient(145deg, #e6e9ef, #b8c0cc);
+    border: 1px solid rgba(255, 255, 255, 0.35);
+    box-shadow: 2px 2px 6px rgba(0, 0, 0, 0.65);
+  }
+
+  .neu-slider::-moz-range-thumb {
+    width: 18px;
+    height: 18px;
+    border-radius: 6px;
+    background: linear-gradient(145deg, #e6e9ef, #b8c0cc);
+    border: 1px solid rgba(255, 255, 255, 0.35);
+    box-shadow: 2px 2px 6px rgba(0, 0, 0, 0.65);
+  }
+
+  .neu-slider:focus-visible {
+    outline: 2px solid rgba(231, 233, 234, 0.45);
+    outline-offset: 3px;
+  }
+
+  /* Quiet keycap for keyboard shortcut hints */
+  .neu-keycap {
+    display: inline-flex;
+    align-items: center;
+    height: 20px;
+    padding: 0 6px;
+    border-radius: 5px;
+    font: 500 11px/1 var(--mono);
+    color: var(--fg-2);
+    background: rgba(255, 255, 255, 0.04);
+    border: 1px solid var(--hairline);
+  }
+}
+
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .glass-neu-panel {
+    background: #151b27;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .neu-btn,
+  .neu-inset {
+    transition: none;
+  }
+}

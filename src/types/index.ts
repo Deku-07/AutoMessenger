@@ -1,0 +1,206 @@
+export type PlatformType = 'whatsapp' | 'instagram' | 'facebook' | 'tiktok' | 'x';
+export type ScheduleMode = 'SPECIFIC_TIME' | 'INTERVAL' | 'BURST_N';
+export type JobStatus = 'SCHEDULED' | 'RUNNING' | 'RETRYING' | 'COMPLETED' | 'PAUSED' | 'FAILED';
+export type ConnectionVerifyStatus = 'CONNECTED' | 'INVALID_TOKEN' | 'MOCK_ACTIVE';
+export type DispatchEngineMode = 'EMBEDDED_WEB' | 'DEEP_LINK' | 'DEVELOPER_API';
+export type CopilotTone = 'casual' | 'professional' | 'direct' | 'persuasive';
+export type AIProviderType = 'LOCAL_HEURISTIC' | 'GEMINI' | 'OPENAI';
+export type DelayUnit = 'minutes' | 'hours' | 'days';
+
+export const ROTATE_ALL_ACCOUNTS = 'ROTATE_ALL' as const;
+
+export interface ExecutionLog {
+  id: string;
+  timestamp: number;
+  attemptNumber: number;
+  status: 'DELIVERED' | 'FAILED';
+  platform: PlatformType;
+  recipient: string;
+  detail: string;
+  receiptId?: string;
+  accountId?: string;
+  accountLabel?: string;
+}
+
+export interface ScheduledJob {
+  id: string;
+  sequenceId?: string;           // Shared UUID linking multi-step drip jobs
+  stepIndex?: number;            // 1-based step position in a drip sequence
+  totalSteps?: number;           // Total steps in the drip sequence
+  platform: PlatformType;
+  accountId?: string;            // Specific PlatformAccount UUID or 'ROTATE_ALL'
+  accountLabel?: string;         // Display label of pinned account or 'Rotate all'
+  recipient: string;
+  message: string;
+  mode: ScheduleMode;
+  targetTimestamp: number;       // Exact epoch ms (e.g., Dec 26 2026 00:00:00)
+  intervalMinutes: number;       // e.g., 60 for every hour (0 if not interval)
+  maxRepeats: number;            // "n" times to deliver (e.g., 3)
+  jitterPercent?: number;        // Optional ±% timing humanization (e.g., 10, 15, 25)
+  stopOnReply?: boolean;         // Auto-stop remaining sequence if recipient replies
+  repliedAt?: number;            // Epoch ms when inbound reply was detected
+  currentCount: number;          // Delivered count so far
+  nextRunTimestamp: number;      // Epoch ms for next execution
+  status: JobStatus;
+  logs: ExecutionLog[];
+  createdAt: number;
+}
+
+/** What a caller supplies to create a job; the engine fills in the rest. */
+export type JobDraft = Pick<
+  ScheduledJob,
+  'platform' | 'recipient' | 'message' | 'mode' | 'targetTimestamp' | 'intervalMinutes' | 'maxRepeats'
+> & {
+  jitterPercent?: number;
+  stopOnReply?: boolean;
+  accountId?: string;
+  accountLabel?: string;
+  sequenceId?: string;
+  stepIndex?: number;
+  totalSteps?: number;
+};
+
+export interface DripStepDraft {
+  id: string;
+  delayValue: number;
+  delayUnit: DelayUnit;
+  message: string;
+  onlyIfNoReply: boolean;
+}
+
+export interface AssistantSettings {
+  provider: AIProviderType;
+  geminiApiKey: string;
+  openaiApiKey: string;
+  localApiToken: string;
+  localApiPort: number;
+}
+
+export interface PlatformProxyConfig {
+  enabled: boolean;
+  proxyUrl: string;              // e.g. socks5://user:pass@host:1080 or http://proxy:8080
+  customGatewayUrl: string;      // e.g. https://tiktok-relay.yourname.workers.dev
+  fallbackToDirect: boolean;     // Auto-fallback to direct upstream if relay fails (host VPN active)
+}
+
+export interface ProxySettingsMap {
+  whatsapp: PlatformProxyConfig;
+  instagram: PlatformProxyConfig;
+  facebook: PlatformProxyConfig;
+  tiktok: PlatformProxyConfig;
+  x: PlatformProxyConfig;
+}
+
+export interface WebSessionRecord {
+  connected: boolean;
+  handle: string;
+  connectedAt?: number;
+}
+
+export interface InboundReply {
+  platform: PlatformType;
+  sender: string;
+  text?: string;
+  timestamp: number;
+}
+
+export interface SendResult {
+  success: boolean;
+  messageId?: string;
+  error?: string;
+  timestamp: number;
+  simulated?: boolean;
+  tag?: string;
+}
+
+export interface ConnectionVerifyResult {
+  status: ConnectionVerifyStatus;
+  handle: string;
+  detail: string;
+}
+
+export interface WhatsAppCredentials {
+  authMode: 'CLOUD_API' | 'WEB_QR';
+  phoneNumberId: string;
+  accessToken: string;
+  qrSessionActive: boolean;
+  qrSessionHandle: string;
+  qrPairedAt?: number;
+}
+
+export interface InstagramCredentials {
+  authMode?: 'GRAPH_API' | 'PERSONAL_SESSION';
+  accountId: string;
+  accessToken: string;
+  personalHandle?: string;
+  sessionToken?: string;
+}
+
+export interface FacebookCredentials {
+  authMode?: 'PAGE_API' | 'PERSONAL_OAUTH';
+  pageId: string;
+  pageAccessToken: string;
+  personalName?: string;
+  userAccessToken?: string;
+}
+
+export interface TikTokCredentials {
+  authMode?: 'BUSINESS_API' | 'USER_OAUTH';
+  clientKey: string;
+  clientSecret: string;
+  accessToken: string;
+  webhookUrl: string;
+  personalHandle?: string;
+  userOAuthToken?: string;
+}
+
+export interface XCredentials {
+  authMode?: 'API_KEYS' | 'OAUTH2_PKCE';
+  apiKey: string;
+  apiSecret: string;
+  bearerToken: string;
+  oauthClientId: string;
+  oauthClientSecret: string;
+  personalHandle?: string;
+  pkceAccessToken?: string;
+}
+
+export interface PlatformCredentialsMap {
+  whatsapp: WhatsAppCredentials;
+  instagram: InstagramCredentials;
+  facebook: FacebookCredentials;
+  tiktok: TikTokCredentials;
+  x: XCredentials;
+}
+
+export interface PlatformAccount<T = unknown> {
+  id: string;
+  label: string;
+  isDefault: boolean;
+  credentials: T;
+}
+
+export type VaultCredentials = {
+  [K in PlatformType]: PlatformAccount<PlatformCredentialsMap[K]>[];
+};
+
+export interface IMessengerAdapter {
+  platform: PlatformType;
+  displayName: string;
+  recipientPlaceholder: string;
+  validateRecipient(recipient: string): { valid: boolean; hint?: string };
+  sendMessage(recipient: string, message: string, accountId?: string): Promise<SendResult>;
+  testConnection(accountId?: string): Promise<ConnectionVerifyResult>;
+  checkInboundReplies?(
+    trackedRecipients: string[],
+    sinceTimestamp: number,
+    accountId?: string,
+  ): Promise<InboundReply[]>;
+  getConnectionState(accountId?: string): {
+    connected: boolean;
+    mode: 'SIMULATED' | 'LIVE_API';
+    status: ConnectionVerifyStatus;
+    handle: string;
+    accountLabel?: string;
+  };
+}

@@ -1,0 +1,146 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { ROTATE_ALL_ACCOUNTS } from '../types/index.ts';
+
+const backingStore = new Map<string, string>();
+(globalThis as Record<string, unknown>).localStorage = {
+  getItem: (k: string) => backingStore.get(k) ?? null,
+  setItem: (k: string, v: string) => void backingStore.set(k, v),
+  removeItem: (k: string) => void backingStore.delete(k),
+  clear: () => backingStore.clear(),
+};
+
+const { VaultStorage, emptyVault } = await import('../core/security/VaultStorage.ts');
+const { AdapterRegistry } = await import('../core/adapters/PlatformAdapters.ts');
+const { evaluateThrottleRisk } = await import('../core/scheduler/SafetyLimits.ts');
+const { SchedulerEngine, applyJitterMs, computeBackoffMs } = await import(
+  '../core/scheduler/SchedulerEngine.ts'
+);
+
+describe('SchedulerEngine multi-account rotation, bulk controls & resilience', () => {
+  beforeEach(async () => {
+    backingStore.clear();
+    await VaultStorage.save(emptyVault());
+    vi.restoreAllMocks();
+  });
+
+  it('computes exponential backoff capped at 60s and bounded humanize jitter', () => {
+    expect(computeBackoffMs(1)).toBe(4000);
+    expect(computeBackoffMs(2)).toBe(8000);
+    expect(computeBackoffMs(3)).toBe(16000);
+    expect(computeBackoffMs(8)).toBe(60000);
+
+    expect(applyJitterMs(10_000, 0, () => 0.9)).toBe(10_000);
+    expect(applyJitterMs(10_000, 20, () => 0)).toBe(8000);
+    expect(applyJitterMs(10_000, 20, () => 1)).toBe(12_000);
+  });
+
+  it('marks job RETRYING up to 3 retries and transitions to FAILED after retry exhaustion', async () => {
+    const spy = vi.spyOn(AdapterRegistry.x, 'sendMessage').mockResolvedValue({
+      success: false,
+      error: 'HTTP 429: Too Many Requests',
+      timestamp: Date.now(),
+    });
+
+    const engine = new SchedulerEngine();
+    for (const j of [...engine.getJobs()]) engine.remove(j.id);
+
+    const job = engine.add({
+      platform: 'x',
+      recipient: '@ops_team',
+      message: 'Alert check',
+      mode: 'SPECIFIC_TIME',
+      targetTimestamp: Date.now() - 100,
+      intervalMinutes: 0,
+      maxRepeats: 1,
+    });
+
+    await vi.waitFor(() => expect(spy).toHaveBeenCalledTimes(1));
+    let state = engine.getJobs().find((j) => j.id === job.id)!;
+    expect(state.status).toBe('RETRYING');
+
+    engine.tick(state.nextRunTimestamp + 10);
+    await vi.waitFor(() => expect(spy).toHaveBeenCalledTimes(2));
+    state = engine.getJobs().find((j) => j.id === job.id)!;
+    expect(state.status).toBe('RETRYING');
+
+    engine.tick(state.nextRunTimestamp + 10);
+    await vi.waitFor(() => expect(spy).toHaveBeenCalledTimes(3));
+    state = engine.getJobs().find((j) => j.id === job.id)!;
+    expect(state.status).toBe('RETRYING');
+
+    engine.tick(state.nextRunTimestamp + 10);
+    await vi.waitFor(() => expect(spy).toHaveBeenCalledTimes(4));
+    state = engine.getJobs().find((j) => j.id === job.id)!;
+    expect(state.status).toBe('FAILED');
+  });
+
+  it('rotates sender accounts round-robin across BURST_N deliveries and supports bulk toolbar actions', async () => {
+    const acc2 = await VaultStorage.addAccount('whatsapp', 'WhatsApp #2');
+    const acc3 = await VaultStorage.addAccount('whatsapp', 'WhatsApp #3');
+
+    const usedAccountIds: (string | undefined)[] = [];
+    vi.spyOn(AdapterRegistry.whatsapp, 'sendMessage').mockImplementation(async (_to, _body, accountId) => {
+      usedAccountIds.push(accountId);
+      return { success: true, messageId: `wamid.${usedAccountIds.length}`, timestamp: Date.now() };
+    });
+
+    const engine = new SchedulerEngine();
+    for (const j of [...engine.getJobs()]) engine.remove(j.id);
+
+    const job = engine.add({
+      platform: 'whatsapp',
+      accountId: ROTATE_ALL_ACCOUNTS,
+      recipient: '+14155550199',
+      message: '{Hi|Hello} {recipient}',
+      mode: 'BURST_N',
+      targetTimestamp: Date.now() - 50,
+      intervalMinutes: 0,
+      maxRepeats: 3,
+    });
+
+    await vi.waitFor(() => expect(usedAccountIds).toHaveLength(1));
+    let cur = engine.getJobs().find((j) => j.id === job.id)!;
+
+    engine.tick(cur.nextRunTimestamp + 10);
+    await vi.waitFor(() => expect(usedAccountIds).toHaveLength(2));
+    cur = engine.getJobs().find((j) => j.id === job.id)!;
+
+    engine.tick(cur.nextRunTimestamp + 10);
+    await vi.waitFor(() => expect(usedAccountIds).toHaveLength(3));
+    cur = engine.getJobs().find((j) => j.id === job.id)!;
+
+    expect(cur.status).toBe('COMPLETED');
+    expect(new Set(usedAccountIds).size).toBe(3);
+    expect(usedAccountIds).toContain(acc2.id);
+    expect(usedAccountIds).toContain(acc3.id);
+
+    // Bulk pauseAll / resumeAll / clearCompleted
+    engine.add({
+      platform: 'whatsapp',
+      recipient: '+14155550188',
+      message: 'Future message',
+      mode: 'SPECIFIC_TIME',
+      targetTimestamp: Date.now() + 600_000,
+      intervalMinutes: 0,
+      maxRepeats: 1,
+    });
+    engine.pauseAll();
+    expect(engine.getJobs().some((j) => j.status === 'PAUSED')).toBe(true);
+    engine.resumeAll();
+    expect(engine.getJobs().some((j) => j.status === 'SCHEDULED')).toBe(true);
+    engine.clearCompleted();
+    expect(engine.getJobs().every((j) => j.status !== 'COMPLETED')).toBe(true);
+  });
+
+  it('scales hourly throttle safety limit proportionally when rotating multiple accounts', async () => {
+    const now = Date.now();
+    await VaultStorage.addAccount('tiktok', 'TikTok #2');
+    await VaultStorage.addAccount('tiktok', 'TikTok #3');
+
+    const singleAcc = evaluateThrottleRisk('tiktok', null, [], now, 40);
+    expect(singleAcc.exceeded).toBe(true); // 40 > 25/hr single account limit
+
+    const rotatedAcc = evaluateThrottleRisk('tiktok', null, [], now, 40, ROTATE_ALL_ACCOUNTS);
+    expect(rotatedAcc.exceeded).toBe(false); // 40 <= 75/hr across 3 rotated accounts
+  });
+});
