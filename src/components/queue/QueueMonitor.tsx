@@ -31,6 +31,8 @@ interface QueueMonitorProps {
   onViewModeChange?: (mode: QueueViewMode) => void;
   onComposeForRecipient?: (platform: PlatformType, recipient: string) => void;
   onTogglePause: (id: string) => void;
+  onToggleStopOnReply?: (id: string) => void;
+  onMarkReplied?: (id: string) => void;
   onPauseAll: () => void;
   onResumeAll: () => void;
   onClearCompleted: () => void;
@@ -61,6 +63,8 @@ export function QueueMonitor({
   onViewModeChange,
   onComposeForRecipient,
   onTogglePause,
+  onToggleStopOnReply,
+  onMarkReplied,
   onPauseAll,
   onResumeAll,
   onClearCompleted,
@@ -392,6 +396,8 @@ export function QueueMonitor({
           jobs={filteredJobs}
           onComposeForRecipient={onComposeForRecipient ?? (() => {})}
           onTogglePause={onTogglePause}
+          onToggleStopOnReply={onToggleStopOnReply}
+          onMarkReplied={onMarkReplied ?? onSimulateReply}
           onDelete={onDelete}
           onRunNow={onRunNow}
         />
@@ -410,6 +416,8 @@ export function QueueMonitor({
                 key={job.id}
                 job={job}
                 onTogglePause={onTogglePause}
+                onToggleStopOnReply={onToggleStopOnReply}
+                onMarkReplied={onMarkReplied ?? onSimulateReply}
                 onDelete={onDelete}
                 onRunNow={onRunNow}
                 onSimulateReply={onSimulateReply}

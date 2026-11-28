@@ -16,6 +16,7 @@ const {
   BURST_GAP_MS,
   PLATFORM_COLLISION_STAGGER_MS,
   PLATFORM_DISPATCH_SPACING_MS,
+  STOP_ON_CHAT_REPLY_DETAIL,
   SchedulerEngine,
   applyJitterMs,
   clampToTimeWindow,
@@ -293,5 +294,80 @@ describe('SchedulerEngine multi-account rotation, bulk controls & resilience', (
     const afterFirst = engine.getJobs().find((j) => j.id === burstJob.id)!;
     expect(afterFirst.nextRunTimestamp - beforeFire).toBeGreaterThanOrEqual(1000);
     expect(afterFirst.nextRunTimestamp - beforeFire).toBeLessThan(1500);
+  });
+
+  it('toggles Stop on Reply on active jobs, halts linked steps via markAsReplied, and auto-stops on pre-send DOM reply', async () => {
+    const engine = new SchedulerEngine();
+    for (const j of [...engine.getJobs()]) engine.remove(j.id);
+
+    const future = Date.now() + 180_000;
+    const [step1, step2] = engine.addBatch([
+      {
+        platform: 'whatsapp',
+        sequenceId: 'seq-halt-1',
+        stepIndex: 1,
+        totalSteps: 2,
+        recipient: '+14155550188',
+        message: 'Day {V1} of asking',
+        sequenceVariables: [{ name: 'V1', type: 'number', start: 1, step: 1 }],
+        mode: 'SPECIFIC_TIME',
+        targetTimestamp: future,
+        intervalMinutes: 0,
+        maxRepeats: 1,
+        stopOnReply: false,
+      },
+      {
+        platform: 'whatsapp',
+        sequenceId: 'seq-halt-1',
+        stepIndex: 2,
+        totalSteps: 2,
+        recipient: '+14155550188',
+        message: 'Day 2 follow-up',
+        mode: 'SPECIFIC_TIME',
+        targetTimestamp: future + 86_400_000,
+        intervalMinutes: 0,
+        maxRepeats: 1,
+        stopOnReply: true,
+      },
+    ]);
+
+    // 1. Toggle Stop on Reply ON for an existing scheduled job
+    engine.toggleStopOnReply(step1!.id);
+    expect(engine.getJobs().find((j) => j.id === step1!.id)?.stopOnReply).toBe(true);
+
+    // 2. Manual Mark as Replied halts both linked steps immediately
+    const halted = engine.markAsReplied(step1!.id);
+    expect(halted).toBe(2);
+    expect(engine.getJobs().find((j) => j.id === step1!.id)?.status).toBe('COMPLETED');
+    expect(engine.getJobs().find((j) => j.id === step2!.id)?.status).toBe('COMPLETED');
+
+    // 3. Pre-send WebView DOM reply detection ({ replied: true }) auto-stops the job
+    vi.spyOn(AdapterRegistry.whatsapp, 'sendMessage').mockResolvedValue({
+      success: true,
+      replied: true,
+      messageId: 'replied_in_chat',
+      timestamp: Date.now(),
+      tag: '[REPLIED_IN_CHAT]',
+    });
+
+    const autoJob = engine.add({
+      platform: 'whatsapp',
+      recipient: '+14155550177',
+      message: 'Day {V1} check-in',
+      sequenceVariables: [{ name: 'V1', type: 'number', start: 1, step: 1 }],
+      mode: 'INTERVAL',
+      targetTimestamp: Date.now() + 60_000,
+      intervalMinutes: 1440,
+      maxRepeats: 5,
+      stopOnReply: true,
+    });
+
+    engine.tick(autoJob.nextRunTimestamp + 50);
+    await vi.waitFor(() => {
+      const state = engine.getJobs().find((j) => j.id === autoJob.id)!;
+      expect(state.status).toBe('COMPLETED');
+      expect(state.currentCount).toBe(0);
+      expect(state.logs.at(-1)?.detail).toBe(STOP_ON_CHAT_REPLY_DETAIL);
+    });
   });
 });

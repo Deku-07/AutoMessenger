@@ -18,6 +18,7 @@ import { DispatchModeSelector } from './components/composer/DispatchModeSelector
 import { MessageInput } from './components/composer/MessageInput';
 import { PlatformSelector } from './components/composer/PlatformSelector';
 import { RecipientField, type BulkStaggerRange } from './components/composer/RecipientField';
+import { SequenceVariableBuilder } from './components/composer/SequenceVariableBuilder';
 import { BatchImportModal } from './components/queue/BatchImportModal';
 import { QueueMonitor, type QueueViewMode } from './components/queue/QueueMonitor';
 import { DripStepBuilder } from './components/scheduler/DripStepBuilder';
@@ -39,7 +40,12 @@ import { useScheduler } from './core/hooks/useScheduler';
 import { compileDripSequence } from './core/scheduler/DripSequenceEngine';
 import { buildBulkRecipientDrafts, parseRecipientList } from './core/templates/BatchParser';
 import { ThemeEngine } from './core/theme/ThemeEngine';
-import { ROTATE_ALL_ACCOUNTS, type DripStepDraft, type PlatformType } from './types';
+import {
+  ROTATE_ALL_ACCOUNTS,
+  type DripStepDraft,
+  type PlatformType,
+  type SequenceVariable,
+} from './types';
 
 const iconProps = { size: 16, strokeWidth: 1.5 };
 
@@ -59,6 +65,8 @@ export default function App() {
     addJob,
     addBatchJobs,
     togglePauseJob,
+    toggleStopOnReplyJob,
+    markJobReplied,
     pauseAllJobs,
     resumeAllJobs,
     clearCompletedJobs,
@@ -84,6 +92,7 @@ export default function App() {
   const [bulkMode, setBulkMode] = useState(false);
   const [staggerRange, setStaggerRange] = useState<BulkStaggerRange>({ minSec: 15, maxSec: 45 });
   const [message, setMessage] = useState('');
+  const [sequenceVariables, setSequenceVariables] = useState<SequenceVariable[]>([]);
   const [stopOnReply, setStopOnReply] = useState(true);
   const [followUpSteps, setFollowUpSteps] = useState<DripStepDraft[]>([]);
   const [timing, setTiming] = useState<TimingValue>(defaultTiming);
@@ -128,6 +137,7 @@ export default function App() {
           stopOnReply,
           jitterPercent: timing.jitterPercent,
           timeWindow: timing.timeWindow,
+          sequenceVariables: sequenceVariables.length > 0 ? sequenceVariables : undefined,
           followUpSteps,
           staggerMinSec: staggerRange.minSec,
           staggerMaxSec: staggerRange.maxSec,
@@ -158,6 +168,7 @@ export default function App() {
           maxDelaySec: staggerRange.maxSec,
           jitterPercent: timing.jitterPercent,
           timeWindow: timing.timeWindow,
+          sequenceVariables: sequenceVariables.length > 0 ? sequenceVariables : undefined,
           stopOnReply,
         });
         addBatchJobs(drafts);
@@ -179,6 +190,7 @@ export default function App() {
         maxRepeats: timing.maxRepeats,
         jitterPercent: timing.jitterPercent,
         timeWindow: timing.timeWindow,
+        sequenceVariables: sequenceVariables.length > 0 ? sequenceVariables : undefined,
         stopOnReply,
       });
       setMessage('');
@@ -382,6 +394,7 @@ export default function App() {
             value={message}
             platform={platform}
             recipientPreview={previewRecipient}
+            sequenceVariables={sequenceVariables}
             stopOnReply={stopOnReply}
             onChange={(next) => {
               setMessage(next);
@@ -389,6 +402,16 @@ export default function App() {
             }}
             onStopOnReplyChange={setStopOnReply}
             onSubmitShortcut={submitJob}
+          />
+
+          <SequenceVariableBuilder
+            variables={sequenceVariables}
+            messageTemplate={message}
+            recipientPreview={previewRecipient}
+            onChange={setSequenceVariables}
+            onInsertToken={(tok) =>
+              setMessage((prev) => `${prev}${prev && !prev.endsWith(' ') ? ' ' : ''}${tok}`.slice(0, 1000))
+            }
           />
 
           <DripStepBuilder steps={followUpSteps} onChange={setFollowUpSteps} />
@@ -440,6 +463,8 @@ export default function App() {
               });
             }}
             onTogglePause={togglePauseJob}
+            onToggleStopOnReply={toggleStopOnReplyJob}
+            onMarkReplied={markJobReplied}
             onPauseAll={pauseAllJobs}
             onResumeAll={resumeAllJobs}
             onClearCompleted={clearCompletedJobs}

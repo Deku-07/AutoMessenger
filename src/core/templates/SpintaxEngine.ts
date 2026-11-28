@@ -1,12 +1,15 @@
+import type { SequenceVariable } from '../../types';
+
 export interface TemplateContext {
   recipient: string;
   currentCount?: number;
+  sequenceVariables?: SequenceVariable[];
   now?: number;
   rng?: () => number;
 }
 
 const SPINTAX_INNER_RE = /\{([^{}|]+(?:\|[^{}|]*)+)\}/g;
-const VARIABLE_TOKEN_RE = /\{(recipient|time|date|random_id|(?:count|day)(?::-?\d+)?)\}/i;
+const VARIABLE_TOKEN_RE = /\{(recipient|time|date|random_id|(?:count|day)(?::-?\d+)?|[vV]\d+)\}/i;
 
 const timeFmt = new Intl.DateTimeFormat(undefined, { timeStyle: 'short' });
 const dateFmt = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' });
@@ -20,13 +23,39 @@ function makeRandomId(rng: () => number): string {
   return out;
 }
 
+/** Evaluates a single Excel-style `SequenceVariable` (`number` arithmetic or `list` series) at run index `i`. */
+export function evaluateSequenceVariable(variable: SequenceVariable, iterationIndex: number): string {
+  const i = Math.max(0, Math.floor(iterationIndex));
+  if (variable.type === 'number') {
+    const start = Number.isFinite(variable.start) ? variable.start : 1;
+    const step = Number.isFinite(variable.step) ? variable.step : 1;
+    return String(start + i * step);
+  }
+
+  const cleanItems = variable.items.map((item) => item.trim()).filter((item) => item.length > 0);
+  if (cleanItems.length === 0) return '';
+  if (variable.mode === 'clamp') {
+    return cleanItems[Math.min(i, cleanItems.length - 1)]!;
+  }
+  return cleanItems[i % cleanItems.length]!;
+}
+
 /**
- * Returns true if the message contains `{a|b}` spintax or
- * `{recipient|time|date|random_id|count|day}` dynamic variables.
+ * Returns true if the message contains `{a|b}` spintax, built-in dynamic variables,
+ * or any configured `{V1}`, `{V2}` / custom sequence variables.
  */
-export function hasTemplateTokens(template: string): boolean {
+export function hasTemplateTokens(template: string, sequenceVariables?: SequenceVariable[]): boolean {
   SPINTAX_INNER_RE.lastIndex = 0;
-  return SPINTAX_INNER_RE.test(template) || VARIABLE_TOKEN_RE.test(template);
+  if (SPINTAX_INNER_RE.test(template) || VARIABLE_TOKEN_RE.test(template)) return true;
+  if (sequenceVariables && sequenceVariables.length > 0) {
+    return sequenceVariables.some((v) => {
+      const clean = v.name.trim();
+      if (!clean) return false;
+      const escaped = clean.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      return new RegExp(`\\{${escaped}\\}`, 'i').test(template);
+    });
+  }
+  return false;
 }
 
 /** Computes total combinatoric spintax permutations (supports nested `{a|{b|c}}` groups). */
@@ -80,8 +109,8 @@ function spinChoicesOnly(template: string, rng: () => number): string {
 }
 
 /**
- * Resolves nested `{a|b|c}` spintax and `{recipient}`, `{time}`, `{date}`,
- * `{random_id}`, `{count}`, `{day}`, and `{count:N}` / `{day:N}` variables.
+ * Resolves nested `{a|b|c}` spintax, Excel-style `sequenceVariables` (`{V1}`, `{V2}`...),
+ * and built-in `{recipient}`, `{time}`, `{date}`, `{random_id}`, `{count}`, `{day}` variables.
  */
 export function resolveTemplate(template: string, ctx: TemplateContext): string {
   const rng = ctx.rng ?? Math.random;
@@ -89,9 +118,27 @@ export function resolveTemplate(template: string, ctx: TemplateContext): string 
   const runIndex = Math.max(0, Math.floor(ctx.currentCount ?? 0));
   const recipientDisplay = ctx.recipient.trim() || '@contact';
 
-  const spun = spinChoicesOnly(template, rng);
+  let output = spinChoicesOnly(template, rng);
 
-  return spun.replace(
+  // 1. Evaluate custom Excel-style Sequence Autofill Variables ({V1}, {V2}, custom names)
+  if (ctx.sequenceVariables && ctx.sequenceVariables.length > 0) {
+    const seqMap = new Map<string, string>();
+    for (const variable of ctx.sequenceVariables) {
+      const key = variable.name.trim().toLowerCase();
+      if (key) {
+        seqMap.set(key, evaluateSequenceVariable(variable, runIndex));
+      }
+    }
+    if (seqMap.size > 0) {
+      output = output.replace(/\{([A-Za-z_][A-Za-z0-9_]*)\}/g, (full, varName: string) => {
+        const val = seqMap.get(varName.toLowerCase());
+        return val !== undefined ? val : full;
+      });
+    }
+  }
+
+  // 2. Evaluate built-in dynamic variables
+  return output.replace(
     /\{(recipient|time|date|random_id|(?:count|day)(?::(-?\d+))?)\}/gi,
     (match, rawToken: string, offsetStr?: string) => {
       const lower = rawToken.toLowerCase();
@@ -111,7 +158,7 @@ export function resolveTemplate(template: string, ctx: TemplateContext): string 
 /**
  * Resolves unique spintax wording + `{recipient}` + `{random_id}` per contact in a bulk campaign
  * using a golden-ratio low-discrepancy sequence so adjacent contacts get distinct phrasing,
- * while preserving `{time}`, `{date}`, `{count}`, and `{day}` to evaluate at exact delivery time.
+ * while preserving `{time}`, `{date}`, `{count}`, `{day}`, and `{V1}`/`{V2}` to evaluate at delivery time.
  */
 export function resolveBulkVariation(
   template: string,
@@ -122,7 +169,6 @@ export function resolveBulkVariation(
   let step = 0;
   const quasiRng = () => {
     step++;
-    // Coprime irrational strides per group position guarantee maximal spread across permutations
     const stride = step === 1 ? 0.618033988749895 : (step * 0.381966011250105) % 1 || 0.27182818;
     return ((recipientIndex + 1 + seedOffset) * stride + step * 0.137) % 1;
   };

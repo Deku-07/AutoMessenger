@@ -3,6 +3,8 @@ import {
   ChevronDown,
   Clock3,
   History,
+  MessageSquareOff,
+  MessageSquareReply,
   Pause,
   Pencil,
   Play,
@@ -30,6 +32,8 @@ interface RecipientHubProps {
   jobs: ScheduledJob[];
   onComposeForRecipient: (platform: PlatformType, recipient: string) => void;
   onTogglePause: (id: string) => void;
+  onToggleStopOnReply?: (id: string) => void;
+  onMarkReplied?: (id: string) => void;
   onDelete: (id: string) => void;
   onRunNow: (id: string) => void;
 }
@@ -82,6 +86,8 @@ export function RecipientHub({
   jobs,
   onComposeForRecipient,
   onTogglePause,
+  onToggleStopOnReply,
+  onMarkReplied,
   onDelete,
   onRunNow,
 }: RecipientHubProps) {
@@ -444,6 +450,7 @@ export function RecipientHub({
                         const nextResolved = resolveTemplate(job.message, {
                           recipient: card.name || job.recipient,
                           currentCount: job.currentCount,
+                          sequenceVariables: job.sequenceVariables,
                           now: job.nextRunTimestamp,
                         });
                         const pausedOrFailed = job.status === 'PAUSED' || job.status === 'FAILED';
@@ -468,6 +475,25 @@ export function RecipientHub({
                                     {pad(job.timeWindow.startHour)}:00–{pad(job.timeWindow.endHour)}:00
                                   </span>
                                 )}
+                                {onToggleStopOnReply && (
+                                  <button
+                                    type="button"
+                                    role="switch"
+                                    aria-checked={Boolean(job.stopOnReply)}
+                                    onClick={(e) => {
+                                      bouncePress(e.currentTarget);
+                                      onToggleStopOnReply(job.id);
+                                    }}
+                                    className={`neu-keycap cursor-pointer gap-1 px-1.5 font-mono text-[10px] ${
+                                      job.stopOnReply
+                                        ? 'border-accent-whatsapp/40 text-accent-whatsapp'
+                                        : 'text-fg-3 hover:text-fg-2'
+                                    }`}
+                                  >
+                                    <MessageSquareOff size={10} strokeWidth={1.5} />
+                                    <span>Stop on reply: {job.stopOnReply ? 'ON' : 'OFF'}</span>
+                                  </button>
+                                )}
                                 {pausedOrFailed && (
                                   <span className="text-accent-tiktok-2">· {job.status}</span>
                                 )}
@@ -475,7 +501,22 @@ export function RecipientHub({
                               <p className="break-words text-xs text-fg">{nextResolved}</p>
                             </div>
 
-                            <div className="flex items-center gap-1.5">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              {onMarkReplied && (
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    bouncePress(e.currentTarget);
+                                    onMarkReplied(job.id);
+                                  }}
+                                  className="neu-btn h-8 gap-1 px-2 text-xs text-fg-2 hover:text-accent-whatsapp"
+                                  title="Mark as Replied (Halt Sequence)"
+                                  aria-label="Mark as replied and halt sequence"
+                                >
+                                  <MessageSquareReply size={13} strokeWidth={1.5} />
+                                  <span>Mark replied</span>
+                                </button>
+                              )}
                               <button
                                 type="button"
                                 disabled={job.status === 'RUNNING'}

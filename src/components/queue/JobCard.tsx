@@ -1,4 +1,4 @@
-import { Clock3, MessageSquareReply, Pause, Play, Trash2, Zap } from 'lucide-react';
+import { Clock3, MessageSquareOff, MessageSquareReply, Pause, Play, Trash2, Zap } from 'lucide-react';
 import { memo } from 'react';
 import { AdapterRegistry } from '../../core/adapters/PlatformAdapters';
 import { useGSAPAnimation } from '../../core/hooks/useGSAPAnimation';
@@ -10,6 +10,8 @@ import type { ScheduledJob, ScheduleMode } from '../../types';
 interface JobCardProps {
   job: ScheduledJob;
   onTogglePause: (id: string) => void;
+  onToggleStopOnReply?: (id: string) => void;
+  onMarkReplied?: (id: string) => void;
   onDelete: (id: string) => void;
   onRunNow: (id: string) => void;
   onSimulateReply?: (id: string) => void;
@@ -62,6 +64,8 @@ const modeText = (j: ScheduledJob): Record<ScheduleMode, string> => ({
 export const JobCard = memo(function JobCard({
   job,
   onTogglePause,
+  onToggleStopOnReply,
+  onMarkReplied,
   onDelete,
   onRunNow,
   onSimulateReply,
@@ -115,6 +119,25 @@ export const JobCard = memo(function JobCard({
               <span className="neu-keycap theme-secondary-glow border-accent-whatsapp/40 font-mono text-[10px] text-accent-whatsapp">
                 Replied · stopped
               </span>
+            ) : !done && onToggleStopOnReply ? (
+              <button
+                type="button"
+                role="switch"
+                aria-checked={Boolean(job.stopOnReply)}
+                onClick={(e) => {
+                  bouncePress(e.currentTarget);
+                  onToggleStopOnReply(job.id);
+                }}
+                title="Toggle auto-stop when recipient replies in chat"
+                className={`neu-keycap cursor-pointer gap-1 px-2 font-mono text-[10px] transition-colors ${
+                  job.stopOnReply
+                    ? 'border-accent-whatsapp/40 text-accent-whatsapp'
+                    : 'text-fg-3 hover:text-fg-2'
+                }`}
+              >
+                <MessageSquareOff size={10} strokeWidth={1.5} />
+                <span>Stop on reply: {job.stopOnReply ? 'ON' : 'OFF'}</span>
+              </button>
             ) : (
               job.stopOnReply && (
                 <span className="neu-keycap font-mono text-[10px] text-fg-3">
@@ -136,12 +159,13 @@ export const JobCard = memo(function JobCard({
 
           <div className="neu-inset shadow-neu-inset space-y-1 px-3.5 py-2.5">
             <p className="break-words text-sm text-fg">{job.message}</p>
-            {!done && hasTemplateTokens(job.message) && (
+            {!done && hasTemplateTokens(job.message, job.sequenceVariables) && (
               <p className="break-words font-mono text-xs text-fg-2">
                 Next #{job.currentCount + 1}:{' '}
                 {resolveTemplate(job.message, {
                   recipient: job.recipient,
                   currentCount: job.currentCount,
+                  sequenceVariables: job.sequenceVariables,
                   now: job.nextRunTimestamp,
                 })}
               </p>
@@ -207,19 +231,20 @@ export const JobCard = memo(function JobCard({
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
-            {job.stopOnReply && !done && onSimulateReply && (
+          <div className="flex flex-wrap items-center gap-2">
+            {!done && (onMarkReplied ?? onSimulateReply) && (
               <button
                 type="button"
-                className="neu-btn h-9 w-9 px-0"
-                aria-label="Simulate inbound reply"
-                title="Simulate inbound reply (auto-stop sequence)"
+                className="neu-btn h-9 gap-1.5 px-2.5 text-xs text-fg-2 hover:text-accent-whatsapp"
+                aria-label="Mark as replied and halt sequence"
+                title="Mark as Replied (Halt Sequence)"
                 onClick={(e) => {
                   bouncePress(e.currentTarget);
-                  onSimulateReply(job.id);
+                  (onMarkReplied ?? onSimulateReply)?.(job.id);
                 }}
               >
-                <MessageSquareReply {...iconProps} />
+                <MessageSquareReply size={14} strokeWidth={1.5} />
+                <span>Mark replied</span>
               </button>
             )}
             <button

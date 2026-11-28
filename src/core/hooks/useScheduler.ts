@@ -61,14 +61,7 @@ export function useScheduler() {
   };
 
   const simulateReply = (jobId: string) => {
-    const target = jobs.find((j) => j.id === jobId);
-    if (!target) return;
-    scheduler.ingestInboundReply({
-      platform: target.platform,
-      sender: target.recipient,
-      text: 'Inbound reply',
-      timestamp: Date.now(),
-    });
+    scheduler.markAsReplied(jobId);
   };
 
   return {
@@ -77,6 +70,8 @@ export function useScheduler() {
     addJob: scheduler.add,
     addBatchJobs: scheduler.addBatch,
     togglePauseJob: scheduler.togglePause,
+    toggleStopOnReplyJob: scheduler.toggleStopOnReply,
+    markJobReplied: scheduler.markAsReplied,
     pauseAllJobs: scheduler.pauseAll,
     resumeAllJobs: scheduler.resumeAll,
     clearCompletedJobs: scheduler.clearCompleted,

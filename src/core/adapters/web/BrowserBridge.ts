@@ -1,5 +1,6 @@
 import type { PlatformType, SendResult, WebSessionRecord } from '../../../types';
 import { makeReceipt, sendFailure } from '../real/shared.ts';
+import { REPLIED_SENTINEL } from './domScripts.ts';
 
 const WEB_SESSIONS_KEY = 'auto_messenger_web_sessions_v1';
 
@@ -246,6 +247,15 @@ export const BrowserBridge = {
           targetUrl: opts.targetUrl,
           script: opts.domScript,
         });
+        if (receiptId === REPLIED_SENTINEL) {
+          return {
+            success: true,
+            replied: true,
+            messageId: 'replied_in_chat',
+            timestamp: Date.now(),
+            tag: '[REPLIED_IN_CHAT]',
+          };
+        }
         return {
           success: true,
           messageId: receiptId || makeReceipt(opts.receiptPrefix),

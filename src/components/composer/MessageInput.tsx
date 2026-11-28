@@ -7,12 +7,13 @@ import {
   hasTemplateTokens,
   resolveTemplate,
 } from '../../core/templates/TemplateEngine';
-import type { CopilotTone, PlatformType } from '../../types';
+import type { CopilotTone, PlatformType, SequenceVariable } from '../../types';
 
 interface MessageInputProps {
   value: string;
   platform?: PlatformType;
   recipientPreview?: string;
+  sequenceVariables?: SequenceVariable[];
   stopOnReply?: boolean;
   onChange: (value: string) => void;
   onStopOnReplyChange?: (enabled: boolean) => void;
@@ -41,6 +42,7 @@ export function MessageInput({
   value,
   platform,
   recipientPreview = '',
+  sequenceVariables,
   stopOnReply = true,
   onChange,
   onStopOnReplyChange,
@@ -58,15 +60,22 @@ export function MessageInput({
   const [generating, setGenerating] = useState(false);
   const [lastSource, setLastSource] = useState<string | null>(null);
 
-  const dynamicActive = useMemo(() => hasTemplateTokens(value), [value]);
+  const dynamicActive = useMemo(
+    () => hasTemplateTokens(value, sequenceVariables),
+    [value, sequenceVariables],
+  );
   const permutations = useMemo(
     () => (dynamicActive ? countSpintaxPermutations(value) : 1),
     [dynamicActive, value],
   );
   const resolvedPreview = useMemo(() => {
     if (!dynamicActive) return '';
-    return resolveTemplate(value, { recipient: recipientPreview, currentCount: spinCount });
-  }, [dynamicActive, value, recipientPreview, spinCount]);
+    return resolveTemplate(value, {
+      recipient: recipientPreview,
+      currentCount: spinCount,
+      sequenceVariables,
+    });
+  }, [dynamicActive, value, recipientPreview, spinCount, sequenceVariables]);
 
   const toggleCopilot = () => {
     const next = !copilotOpen;

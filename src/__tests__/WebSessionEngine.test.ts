@@ -185,6 +185,32 @@ describe('Stage 9: Zero-API Embedded Browser Sessions, DOM Automation & Web Brid
     const resEnter = executeDomDispatchOnDocument(docEnter, fb.spec);
     expect(resEnter).toEqual({ dispatched: true, method: 'enter' });
     expect(composerOnly.events).toContain('keydown');
+
+    // Case C: Pre-send Stop-on-Reply check detects incoming WhatsApp `message-in` bubble and aborts send
+    const waComposerReply = new MockElement();
+    const waSendBtnReply = new MockElement();
+    const incomingBubble = Object.assign(new MockElement(), {
+      className: 'message-in focusable-list-item',
+      getAttribute: (attr: string) => (attr === 'data-id' ? 'false_14155550199@c.us_ABC' : null),
+    });
+    const docWithReply = {
+      querySelector: (selector: string) =>
+        selector === wa.spec.composerSelectors[0]
+          ? waComposerReply
+          : selector === wa.spec.sendButtonSelectors[0]
+            ? waSendBtnReply
+            : null,
+      querySelectorAll: (selector: string) =>
+        selector.includes('div[data-id]') ? [incomingBubble] : [],
+    } as unknown as Document;
+
+    const resReplied = executeDomDispatchOnDocument(docWithReply, {
+      ...wa.spec,
+      checkReplyBeforeSend: true,
+      hasSentPriorRun: true,
+    });
+    expect(resReplied).toEqual({ dispatched: false, method: 'replied', status: 'REPLIED' });
+    expect(waSendBtnReply.events).toEqual([]);
   });
 
   it('invokes Tauri multi-webview IPC in desktop runtime and falls back to Clipboard + Deep-Link in PWA/Web', async () => {

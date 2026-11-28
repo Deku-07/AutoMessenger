@@ -37,6 +37,7 @@ export interface CompileDripOptions {
   stopOnReply: boolean;
   jitterPercent: number;
   timeWindow?: JobDraft['timeWindow'];
+  sequenceVariables?: JobDraft['sequenceVariables'];
   followUpSteps: DripStepDraft[];
   staggerMinSec?: number;
   staggerMaxSec?: number;
@@ -90,6 +91,7 @@ export function compileDripSequence(opts: CompileDripOptions): JobDraft[] {
       maxRepeats: 1,
       jitterPercent: opts.jitterPercent,
       timeWindow: opts.timeWindow,
+      sequenceVariables: opts.sequenceVariables,
       stopOnReply: opts.stopOnReply,
     });
 
@@ -119,6 +121,7 @@ export function compileDripSequence(opts: CompileDripOptions): JobDraft[] {
         maxRepeats: 1,
         jitterPercent: opts.jitterPercent,
         timeWindow: opts.timeWindow,
+        sequenceVariables: opts.sequenceVariables,
         stopOnReply: step.onlyIfNoReply,
       });
     });

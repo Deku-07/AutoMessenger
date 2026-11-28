@@ -21,6 +21,7 @@ export const PLATFORM_DISPATCH_SPACING_MS = 3000;
 export const PLATFORM_COLLISION_STAGGER_MS = 4000;
 export const MAX_RETRIES = 3;
 export const STOP_ON_REPLY_DETAIL = 'Sequence auto-stopped: recipient replied';
+export const STOP_ON_CHAT_REPLY_DETAIL = 'Sequence auto-stopped: recipient replied in chat';
 const LOG_CAP = 100;
 const REPLY_POLL_EVERY_TICKS = 15;
 
@@ -484,6 +485,74 @@ export class SchedulerEngine {
           : { status: 'PAUSED' },
     );
 
+  toggleStopOnReply = (id: string) =>
+    this.patch(id, (j) =>
+      j.status === 'COMPLETED' ? {} : { stopOnReply: !(j.stopOnReply ?? false) },
+    );
+
+  /**
+   * Immediately halts the target job and all active linked sequence/recipient runs,
+   * transitioning them to `COMPLETED` with a replied timestamp and audit log entry.
+   */
+  markAsReplied = (id: string, detail = STOP_ON_REPLY_DETAIL): number => {
+    const target = this.jobs.find((j) => j.id === id);
+    if (!target) return 0;
+
+    const senderKey = canonicalRecipient(target.recipient);
+    const now = Date.now();
+    let stoppedCount = 0;
+    let changed = false;
+
+    const nextJobs = this.jobs.map((job): ScheduledJob => {
+      const isTarget = job.id === id;
+      const sameSequence = Boolean(target.sequenceId && job.sequenceId === target.sequenceId);
+      const sameRecipient =
+        job.platform === target.platform &&
+        Boolean(senderKey) &&
+        canonicalRecipient(job.recipient) === senderKey;
+
+      if (!isTarget && !sameSequence && !sameRecipient) return job;
+
+      const active =
+        job.status === 'SCHEDULED' ||
+        job.status === 'RETRYING' ||
+        job.status === 'PAUSED' ||
+        job.status === 'RUNNING';
+
+      if (active && (isTarget || sameSequence || job.stopOnReply)) {
+        stoppedCount++;
+        changed = true;
+        const stopLog: ExecutionLog = {
+          id: crypto.randomUUID(),
+          timestamp: now,
+          attemptNumber: 1,
+          status: 'DELIVERED',
+          platform: job.platform,
+          recipient: job.recipient,
+          detail,
+        };
+        return {
+          ...job,
+          status: 'COMPLETED',
+          repliedAt: now,
+          logs: [...job.logs, stopLog].slice(-LOG_CAP),
+        };
+      }
+
+      if (!job.repliedAt) {
+        changed = true;
+        return { ...job, repliedAt: now };
+      }
+
+      return job;
+    });
+
+    if (changed) {
+      this.commit(nextJobs);
+    }
+    return stoppedCount;
+  };
+
   pauseAll = () =>
     this.commit(
       this.jobs.map((j) =>
@@ -610,12 +679,17 @@ export class SchedulerEngine {
     const resolvedBody = resolveTemplate(job.message, {
       recipient: job.recipient,
       currentCount: job.currentCount,
+      sequenceVariables: job.sequenceVariables,
       now: Date.now(),
     });
 
     let res: SendResult;
     try {
-      res = await AdapterRegistry[job.platform].sendMessage(job.recipient, resolvedBody, sender.id);
+      res = await AdapterRegistry[job.platform].sendMessage(job.recipient, resolvedBody, sender.id, {
+        checkReplyBeforeSend: Boolean(job.stopOnReply),
+        jobCreatedAt: job.createdAt,
+        hasSentPriorRun: job.currentCount > 0 || (job.stepIndex ?? 1) > 1,
+      });
     } catch (e) {
       res = { success: false, error: e instanceof Error ? e.message : String(e), timestamp: Date.now() };
     } finally {
@@ -625,6 +699,17 @@ export class SchedulerEngine {
 
     const cur = this.jobs.find((j) => j.id === id);
     if (!cur) return;
+
+    // If pre-send DOM inspection detected an incoming reply in the chat thread, halt sequence immediately
+    if (res.replied) {
+      this.platformCooldownUntil.set(platform, Date.now() + 1000);
+      this.markAsReplied(id, STOP_ON_CHAT_REPLY_DETAIL);
+      notifySystem(
+        `Reply detected from ${cur.recipient} on ${AdapterRegistry[cur.platform].displayName}`,
+        STOP_ON_CHAT_REPLY_DETAIL,
+      );
+      return;
+    }
 
     const now = Date.now();
     const priorFails = failStreak(cur.logs) % (MAX_RETRIES + 1);

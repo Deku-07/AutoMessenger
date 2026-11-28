@@ -1,5 +1,6 @@
 export {
   countSpintaxPermutations,
+  evaluateSequenceVariable,
   hasTemplateTokens,
   resolveBulkVariation,
   resolveTemplate,

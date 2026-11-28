@@ -66,7 +66,12 @@ export class InstagramWebAdapter implements IMessengerAdapter {
     return drainSimulatedReplies('instagram', sinceTimestamp);
   }
 
-  async sendMessage(recipient: string, message: string): Promise<SendResult> {
+  async sendMessage(
+    recipient: string,
+    message: string,
+    _accountId?: string,
+    opts?: import('../../../types').SendDispatchOptions,
+  ): Promise<SendResult> {
     const check = this.validateRecipient(recipient);
     if (!check.valid) return sendFailure(check.hint ?? 'Invalid recipient');
     const { url, spec } = this.buildDomSpec(recipient, message);
@@ -75,7 +80,13 @@ export class InstagramWebAdapter implements IMessengerAdapter {
       recipient,
       message,
       targetUrl: url,
-      domScript: buildWebviewDomScript(spec),
+      domScript: buildWebviewDomScript({
+        ...spec,
+        platform: 'instagram',
+        checkReplyBeforeSend: opts?.checkReplyBeforeSend,
+        jobCreatedAt: opts?.jobCreatedAt,
+        hasSentPriorRun: opts?.hasSentPriorRun,
+      }),
       receiptPrefix: this.receiptPrefix,
     });
   }

@@ -46,6 +46,51 @@ describe('SpintaxEngine', () => {
     ).toBe('Day 3 · offset 7');
   });
 
+  it('evaluates Excel-style SequenceVariable arithmetic (V1) and list (V2) series across runs', () => {
+    const seqVars = [
+      { name: 'V1', type: 'number' as const, start: 1, step: 1 },
+      { name: 'V2', type: 'list' as const, items: ['phone', 'PC'], mode: 'cycle' as const },
+    ];
+    const tpl = 'Day {V1} of asking {recipient} for {V2}';
+
+    expect(
+      resolveTemplate(tpl, { recipient: 'A1', currentCount: 0, sequenceVariables: seqVars }),
+    ).toBe('Day 1 of asking A1 for phone');
+    expect(
+      resolveTemplate(tpl, { recipient: 'A1', currentCount: 1, sequenceVariables: seqVars }),
+    ).toBe('Day 2 of asking A1 for PC');
+    expect(
+      resolveTemplate(tpl, { recipient: 'A1', currentCount: 2, sequenceVariables: seqVars }),
+    ).toBe('Day 3 of asking A1 for phone');
+
+    // Custom arithmetic step (start = 10, step = 5 -> 10, 15, 20) + clamp list mode
+    const customStepVars = [
+      { name: 'V1', type: 'number' as const, start: 10, step: 5 },
+      { name: 'item', type: 'list' as const, items: ['phone', 'PC'], mode: 'clamp' as const },
+    ];
+    expect(
+      resolveTemplate('{V1}:{item}', {
+        recipient: 'A1',
+        currentCount: 0,
+        sequenceVariables: customStepVars,
+      }),
+    ).toBe('10:phone');
+    expect(
+      resolveTemplate('{V1}:{item}', {
+        recipient: 'A1',
+        currentCount: 1,
+        sequenceVariables: customStepVars,
+      }),
+    ).toBe('15:PC');
+    expect(
+      resolveTemplate('{V1}:{item}', {
+        recipient: 'A1',
+        currentCount: 2,
+        sequenceVariables: customStepVars,
+      }),
+    ).toBe('20:PC');
+  });
+
   it('counts flat and nested spintax permutations accurately', () => {
     expect(countSpintaxPermutations('No spintax here')).toBe(1);
     expect(countSpintaxPermutations('{Hi|Hello|Hey} {there|friend}')).toBe(6);
