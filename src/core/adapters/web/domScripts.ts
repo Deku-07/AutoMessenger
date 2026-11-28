@@ -17,7 +17,10 @@ export function executeDomDispatchOnDocument(
   const findFirst = (selectors: string[]): HTMLElement | null => {
     for (const sel of selectors) {
       const el = doc.querySelector<HTMLElement>(sel);
-      if (el) return el;
+      if (el) {
+        const btn = typeof el.closest === 'function' ? (el.closest('button') || el) : el;
+        return btn as HTMLElement;
+      }
     }
     return null;
   };
@@ -82,18 +85,21 @@ export function buildWebviewDomScript(spec: DomAutomationSpec): string {
     const find = (list) => {
       for (const s of list) {
         const el = document.querySelector(s);
-        if (el) return el;
+        if (el) {
+          const btn = el.closest('button') || el;
+          return btn;
+        }
       }
       return null;
     };
 
     let composer = null;
     let sendBtn = null;
-    for (let attempt = 0; attempt < 30; attempt++) {
+    for (let attempt = 0; attempt < 60; attempt++) {
       composer = find(spec.composerSelectors);
       sendBtn = find(spec.sendButtonSelectors);
       if (composer || sendBtn) break;
-      await sleep(400);
+      await sleep(500);
     }
 
     if (composer && !spec.skipTextInjection) {
@@ -111,9 +117,10 @@ export function buildWebviewDomScript(spec: DomAutomationSpec): string {
     }
 
     if (sendBtn) {
-      sendBtn.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
-      sendBtn.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
-      sendBtn.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      sendBtn.focus();
+      sendBtn.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+      sendBtn.dispatchEvent(new MouseEvent('mouseup', { bubbles: true, cancelable: true }));
+      sendBtn.click();
       return 'sent_via_button';
     }
     if (composer) {

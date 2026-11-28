@@ -131,7 +131,11 @@ pub fn dispatch_dom_message(
         let _ = (&recipient, &message);
         if let Some(js) = script {
             if !js.trim().is_empty() {
-                window.eval(&js).map_err(|e| e.to_string())?;
+                let win = window.clone();
+                std::thread::spawn(move || {
+                    std::thread::sleep(std::time::Duration::from_millis(1800));
+                    let _ = win.eval(&js);
+                });
             }
         }
 
