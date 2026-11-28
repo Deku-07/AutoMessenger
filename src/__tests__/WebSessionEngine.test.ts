@@ -214,13 +214,12 @@ describe('Stage 9: Zero-API Embedded Browser Sessions, DOM Automation & Web Brid
     const sessionPath = `${root}/src-tauri/src/session.rs`;
     expect(existsSync(sessionPath)).toBe(true);
     const sessionRs = readFileSync(sessionPath).toString('utf8');
-    expect(sessionRs).toContain('pub fn open_platform_login');
-    expect(sessionRs).toContain('pub fn close_platform_session');
-    expect(sessionRs).toContain('pub fn check_session_status');
-    expect(sessionRs).toContain('pub fn dispatch_dom_message');
-    expect(sessionRs).toContain('data_directory');
+    expect(sessionRs).toContain('fn open_platform_login');
+    expect(sessionRs).toContain('fn close_platform_session');
+    expect(sessionRs).toContain('fn check_session_status');
+    expect(sessionRs).toContain('fn dispatch_dom_message');
     expect(sessionRs).toContain('CHROME_USER_AGENT');
-    expect(sessionRs).toContain('create_dir_all');
+    expect(sessionRs).toContain('devtools');
 
     const libRs = readFileSync(`${root}/src-tauri/src/lib.rs`).toString('utf8');
     expect(libRs).toContain('session::open_platform_login');

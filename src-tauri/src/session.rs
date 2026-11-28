@@ -11,42 +11,32 @@ const CHROME_USER_AGENT: &str =
 fn portal_url(platform: &str) -> Result<(&'static str, &'static str), String> {
     match platform {
         "whatsapp" => Ok(("WhatsApp Web", "https://web.whatsapp.com")),
-        "instagram" => Ok(("Instagram Direct", "https://www.instagram.com/direct/inbox/")),
-        "facebook" => Ok(("Facebook Messenger", "https://www.messenger.com")),
-        "tiktok" => Ok(("TikTok Messages", "https://www.tiktok.com/messages")),
-        "x" => Ok(("X Messages", "https://x.com/messages")),
+        "instagram" => Ok(("Instagram", "https://www.instagram.com/accounts/login/")),
+        "facebook" => Ok(("Facebook Messenger", "https://www.messenger.com/login/")),
+        "tiktok" => Ok(("TikTok", "https://www.tiktok.com/login")),
+        "x" => Ok(("X", "https://x.com/i/flow/login")),
         _ => Err(format!("Unsupported platform: {}", platform)),
     }
 }
 
 #[tauri::command]
-pub fn open_platform_login(app: AppHandle, platform: String) -> Result<String, String> {
+pub async fn open_platform_login(app: AppHandle, platform: String) -> Result<String, String> {
     #[cfg(desktop)]
     {
         let (title, url_str) = portal_url(&platform)?;
         let label = format!("session-{}", platform);
 
         if let Some(existing) = app.get_webview_window(&label) {
-            let _ = existing.unminimize();
-            let _ = existing.show();
-            let _ = existing.set_focus();
-            return Ok(label);
+            let _ = existing.close();
         }
 
         let parsed_url = tauri::Url::parse(url_str).map_err(|e| e.to_string())?;
-        let mut session_dir = app
-            .path()
-            .app_data_dir()
-            .map_err(|e| e.to_string())?;
-        session_dir.push("sessions");
-        session_dir.push(&platform);
-        std::fs::create_dir_all(&session_dir).map_err(|e| e.to_string())?;
 
         let _window = WebviewWindowBuilder::new(&app, &label, WebviewUrl::External(parsed_url))
             .title(format!("Auto Messenger · {} Login", title))
             .inner_size(1060.0, 760.0)
             .user_agent(CHROME_USER_AGENT)
-            .data_directory(session_dir)
+            .devtools(true)
             .build()
             .map_err(|e| e.to_string())?;
 
@@ -60,7 +50,7 @@ pub fn open_platform_login(app: AppHandle, platform: String) -> Result<String, S
 }
 
 #[tauri::command]
-pub fn close_platform_session(app: AppHandle, platform: String) -> Result<bool, String> {
+pub async fn close_platform_session(app: AppHandle, platform: String) -> Result<bool, String> {
     #[cfg(desktop)]
     {
         let label = format!("session-{}", platform);
@@ -78,7 +68,7 @@ pub fn close_platform_session(app: AppHandle, platform: String) -> Result<bool, 
 }
 
 #[tauri::command]
-pub fn check_session_status(app: AppHandle, platform: String) -> Result<bool, String> {
+pub async fn check_session_status(app: AppHandle, platform: String) -> Result<bool, String> {
     #[cfg(desktop)]
     {
         let label = format!("session-{}", platform);
@@ -92,13 +82,7 @@ pub fn check_session_status(app: AppHandle, platform: String) -> Result<bool, St
             }
             return Ok(true);
         }
-        let mut session_dir = app
-            .path()
-            .app_data_dir()
-            .map_err(|e| e.to_string())?;
-        session_dir.push("sessions");
-        session_dir.push(&platform);
-        return Ok(session_dir.exists());
+        Ok(false)
     }
     #[cfg(not(desktop))]
     {
@@ -108,7 +92,7 @@ pub fn check_session_status(app: AppHandle, platform: String) -> Result<bool, St
 }
 
 #[tauri::command]
-pub fn dispatch_dom_message(
+pub async fn dispatch_dom_message(
     app: AppHandle,
     platform: String,
     recipient: String,
@@ -129,19 +113,11 @@ pub fn dispatch_dom_message(
             let _ = existing.unminimize();
             existing
         } else {
-            let mut session_dir = app
-                .path()
-                .app_data_dir()
-                .map_err(|e| e.to_string())?;
-            session_dir.push("sessions");
-            session_dir.push(&platform);
-            std::fs::create_dir_all(&session_dir).map_err(|e| e.to_string())?;
-
             WebviewWindowBuilder::new(&app, &label, WebviewUrl::External(parsed_url))
                 .title(format!("Auto Messenger · {} Session", platform))
                 .inner_size(1060.0, 760.0)
                 .user_agent(CHROME_USER_AGENT)
-                .data_directory(session_dir)
+                .devtools(true)
                 .build()
                 .map_err(|e| e.to_string())?
         };

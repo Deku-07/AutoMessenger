@@ -5,10 +5,10 @@ const WEB_SESSIONS_KEY = 'auto_messenger_web_sessions_v1';
 
 export const PLATFORM_WEB_PORTALS: Record<PlatformType, string> = {
   whatsapp: 'https://web.whatsapp.com',
-  instagram: 'https://www.instagram.com/direct/inbox/',
-  facebook: 'https://www.messenger.com',
-  tiktok: 'https://www.tiktok.com/messages',
-  x: 'https://x.com/messages',
+  instagram: 'https://www.instagram.com/accounts/login/',
+  facebook: 'https://www.messenger.com/login/',
+  tiktok: 'https://www.tiktok.com/login',
+  x: 'https://x.com/i/flow/login',
 };
 
 export interface BridgeToast {
