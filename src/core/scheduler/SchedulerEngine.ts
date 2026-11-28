@@ -3,6 +3,7 @@ import {
   type ExecutionLog,
   type InboundReply,
   type JobDraft,
+  type PlatformType,
   type ScheduledJob,
   type SendResult,
 } from '../../types';
@@ -13,7 +14,9 @@ import { resolveTemplate } from '../templates/SpintaxEngine.ts';
 import { StorageProvider, createJob, demoJobs } from './StorageProvider.ts';
 
 export const TICK_MS = 1000;
-export const BURST_GAP_MS = 1500;
+export const BURST_GAP_MS = 3000;
+export const PLATFORM_DISPATCH_SPACING_MS = 3000;
+export const PLATFORM_COLLISION_STAGGER_MS = 4000;
 export const MAX_RETRIES = 3;
 export const STOP_ON_REPLY_DETAIL = 'Sequence auto-stopped: recipient replied';
 const LOG_CAP = 100;
@@ -118,6 +121,8 @@ function validate(d: JobDraft): string | null {
 export class SchedulerEngine {
   private jobs: ScheduledJob[] = StorageProvider.load();
   private inFlight = new Set<string>();
+  private activePlatformDispatches = new Set<PlatformType>();
+  private platformCooldownUntil = new Map<PlatformType, number>();
   private listeners = new Set<() => void>();
   private timer?: ReturnType<typeof setInterval>;
   private worker?: Worker;
@@ -187,12 +192,87 @@ export class SchedulerEngine {
     }
   }
 
+  /**
+   * Ensures jobs scheduled on the same platform never collide at the exact same timestamp:
+   * simultaneous or sub-4s overlapping jobs are automatically staggered (T, T + 4s, T + 8s, ...).
+   */
+  private staggerPlatformCollisions(jobs: ScheduledJob[]): ScheduledJob[] {
+    const lastSlotByPlatform = new Map<PlatformType, number>();
+    let mutated = false;
+
+    const indices = jobs
+      .map((j, idx) => ({ j, idx }))
+      .filter(({ j }) => j.status === 'SCHEDULED' || j.status === 'RETRYING')
+      .sort((a, b) => a.j.nextRunTimestamp - b.j.nextRunTimestamp);
+
+    const updated = [...jobs];
+    for (const { j, idx } of indices) {
+      const prevSlot = lastSlotByPlatform.get(j.platform);
+      if (prevSlot !== undefined && j.nextRunTimestamp < prevSlot + PLATFORM_COLLISION_STAGGER_MS) {
+        const staggeredTs = prevSlot + PLATFORM_COLLISION_STAGGER_MS;
+        updated[idx] = { ...j, nextRunTimestamp: staggeredTs };
+        lastSlotByPlatform.set(j.platform, staggeredTs);
+        mutated = true;
+      } else {
+        lastSlotByPlatform.set(j.platform, j.nextRunTimestamp);
+      }
+    }
+
+    return mutated ? updated : jobs;
+  }
+
   tick = (now = Date.now()) => {
     this.tickCount++;
-    for (const job of this.jobs) {
-      const due = (job.status === 'SCHEDULED' || job.status === 'RETRYING') && now >= job.nextRunTimestamp;
-      if (due && !this.inFlight.has(job.id)) void this.fire(job.id);
+
+    const dueJobs = this.jobs
+      .filter(
+        (job) =>
+          (job.status === 'SCHEDULED' || job.status === 'RETRYING') &&
+          now >= job.nextRunTimestamp &&
+          !this.inFlight.has(job.id),
+      )
+      .sort((a, b) => a.nextRunTimestamp - b.nextRunTimestamp);
+
+    const deferredUpdates = new Map<string, number>();
+    const nextSlotByPlatform = new Map<PlatformType, number>();
+
+    for (const job of dueJobs) {
+      const cooldownUntil = this.platformCooldownUntil.get(job.platform) ?? 0;
+      const platformBusy =
+        this.activePlatformDispatches.has(job.platform) || now < cooldownUntil;
+
+      if (platformBusy) {
+        const anchor = Math.max(
+          now,
+          cooldownUntil,
+          nextSlotByPlatform.get(job.platform) ?? 0,
+        );
+        const staggeredTs =
+          nextSlotByPlatform.has(job.platform)
+            ? anchor + PLATFORM_COLLISION_STAGGER_MS
+            : Math.max(now + PLATFORM_COLLISION_STAGGER_MS, cooldownUntil);
+        nextSlotByPlatform.set(job.platform, staggeredTs);
+        if (job.nextRunTimestamp < staggeredTs) {
+          deferredUpdates.set(job.id, staggeredTs);
+        }
+        continue;
+      }
+
+      // Acquire platform mutex immediately before async fire so no second job on this platform starts
+      this.activePlatformDispatches.add(job.platform);
+      nextSlotByPlatform.set(job.platform, now);
+      void this.fire(job.id);
     }
+
+    if (deferredUpdates.size > 0) {
+      this.commit(
+        this.jobs.map((j) => {
+          const nextTs = deferredUpdates.get(j.id);
+          return nextTs !== undefined ? { ...j, nextRunTimestamp: nextTs } : j;
+        }),
+      );
+    }
+
     if (this.tickCount % REPLY_POLL_EVERY_TICKS === 0) {
       void this.pollInboundReplies();
     }
@@ -306,9 +386,10 @@ export class SchedulerEngine {
       intervalMinutes: draft.mode === 'BURST_N' ? 0 : draft.intervalMinutes,
       jitterPercent: draft.jitterPercent ?? 0,
     });
-    this.commit([...this.jobs, job]);
+    const nextList = this.staggerPlatformCollisions([...this.jobs, job]);
+    this.commit(nextList);
     this.tick();
-    return job;
+    return nextList.find((j) => j.id === job.id) ?? job;
   };
 
   addBatch = (drafts: JobDraft[]): ScheduledJob[] => {
@@ -332,9 +413,11 @@ export class SchedulerEngine {
         ),
       );
     }
-    this.commit([...this.jobs, ...created]);
+    const nextList = this.staggerPlatformCollisions([...this.jobs, ...created]);
+    this.commit(nextList);
     this.tick();
-    return created;
+    const createdIds = new Set(created.map((c) => c.id));
+    return nextList.filter((j) => createdIds.has(j.id));
   };
 
   togglePause = (id: string) =>
@@ -433,6 +516,8 @@ export class SchedulerEngine {
   private async fire(id: string) {
     const job = this.jobs.find((j) => j.id === id);
     if (!job) return;
+    const platform = job.platform;
+    this.activePlatformDispatches.add(platform);
 
     // Pre-flight drip sequence guard: skip downstream step if recipient already replied in an earlier step
     if (job.stopOnReply) {
@@ -444,6 +529,7 @@ export class SchedulerEngine {
             (other.platform === job.platform && canonicalRecipient(other.recipient) === recKey)),
       );
       if (priorReply?.repliedAt) {
+        this.activePlatformDispatches.delete(platform);
         const skipLog: ExecutionLog = {
           id: crypto.randomUUID(),
           timestamp: Date.now(),
@@ -475,6 +561,8 @@ export class SchedulerEngine {
       res = { success: false, error: e instanceof Error ? e.message : String(e), timestamp: Date.now() };
     } finally {
       this.inFlight.delete(id);
+      this.activePlatformDispatches.delete(platform);
+      this.platformCooldownUntil.set(platform, Date.now() + PLATFORM_DISPATCH_SPACING_MS);
     }
 
     const cur = this.jobs.find((j) => j.id === id);
@@ -544,6 +632,15 @@ export class SchedulerEngine {
 
     if ((status === 'SCHEDULED' || status === 'RETRYING') && gap < TICK_MS * 2) {
       setTimeout(this.tick, gap);
+    } else if (
+      this.jobs.some(
+        (j) =>
+          j.platform === platform &&
+          (j.status === 'SCHEDULED' || j.status === 'RETRYING') &&
+          j.nextRunTimestamp <= Date.now() + PLATFORM_COLLISION_STAGGER_MS + 1000,
+      )
+    ) {
+      setTimeout(() => this.tick(), PLATFORM_DISPATCH_SPACING_MS + 50);
     }
   }
 

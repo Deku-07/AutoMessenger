@@ -157,11 +157,11 @@ pub async fn dispatch_dom_message(
 
             if let Some(js) = script {
                 if !js.trim().is_empty() {
-                    let win = window.clone();
-                    std::thread::spawn(move || {
-                        std::thread::sleep(Duration::from_millis(2500));
-                        let _ = win.eval(&js);
-                    });
+                    // Wait on worker thread for chat view navigation to settle, inject atomic DOM script,
+                    // and hold until send completes before releasing platform dispatch lock.
+                    std::thread::sleep(Duration::from_millis(2600));
+                    window.eval(&js).map_err(|e| e.to_string())?;
+                    std::thread::sleep(Duration::from_millis(2400));
                 }
             }
 

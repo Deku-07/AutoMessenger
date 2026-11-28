@@ -62,7 +62,7 @@
     color: var(--fg);
     font-family: var(--sans);
     /* One-neutral tone shift so the frosted panels have depth to refract */
-    background: radial-gradient(120% 80% at 15% 0%, var(--surface-glow) 0%, var(--obsidian) 60%) fixed;
+    background: radial-gradient(120% 80% at 15% 0%, var(--surface-glow) 0%, var(--obsidian) 60%);
     -webkit-font-smoothing: antialiased;
   }
 
@@ -72,34 +72,22 @@
 }
 
 @layer components {
-  /* Main cards & containers */
+  /* Main cards & containers — GPU-friendly 8px blur + 1px specular border-box gradient (no mask-composite) */
   .glass-neu-panel {
     position: relative;
-    isolation: isolate;
     border-radius: 20px;
-    background: var(--bg-glass);
-    -webkit-backdrop-filter: blur(20px) saturate(140%);
-    backdrop-filter: blur(20px) saturate(140%);
-    border: 1px solid rgba(255, 255, 255, 0.09);
+    border: 1px solid transparent;
+    background:
+      var(--bg-glass) padding-box,
+      linear-gradient(145deg, rgba(255, 255, 255, 0.2), rgba(255, 255, 255, 0.06) 42%, rgba(255, 255, 255, 0.03))
+        border-box;
+    -webkit-backdrop-filter: blur(8px);
+    backdrop-filter: blur(8px);
+    will-change: transform;
     box-shadow:
-      12px 12px 28px rgba(0, 0, 0, 0.65),
-      -6px -6px 18px rgba(255, 255, 255, 0.025),
-      inset 0 1px 1px rgba(255, 255, 255, 0.14);
-  }
-
-  /* Specular rim: light catches the top-left edge and fades out across the border */
-  .glass-neu-panel::before {
-    content: "";
-    position: absolute;
-    inset: -1px;
-    z-index: -1;
-    padding: 1px;
-    border-radius: inherit;
-    pointer-events: none;
-    background: linear-gradient(145deg, rgba(255, 255, 255, 0.22), rgba(255, 255, 255, 0) 40%);
-    -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
-    -webkit-mask-composite: xor;
-    mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
+      10px 10px 24px rgba(0, 0, 0, 0.6),
+      -4px -4px 14px rgba(255, 255, 255, 0.02),
+      inset 0 1px 0 rgba(255, 255, 255, 0.1);
   }
 
   /* Sunken wells: inputs, textareas, time wells, progress tracks */

@@ -1,5 +1,5 @@
-import { Calendar, Clock, Layers, Minus, Plus, Repeat, Shuffle, TriangleAlert } from 'lucide-react';
-import { useMemo } from 'react';
+import { Calendar, Clock, Minus, Plus, Repeat, Shuffle, TriangleAlert } from 'lucide-react';
+import { useMemo, useState } from 'react';
 import { useGSAPAnimation } from '../../core/hooks/useGSAPAnimation';
 import { evaluateThrottleRisk } from '../../core/scheduler/SafetyLimits';
 import type { PlatformType, ScheduledJob, ScheduleMode } from '../../types';
@@ -15,7 +15,6 @@ export interface TimingValue {
 interface TimingControlsProps {
   platform: PlatformType;
   accountId?: string;
-  now: number;
   extraBulkInHour?: number;
   existingJobs: ScheduledJob[];
   value: TimingValue;
@@ -24,6 +23,13 @@ interface TimingControlsProps {
 
 const iconProps = { size: 16, strokeWidth: 1.5 };
 const JITTER_PRESETS = [10, 15, 25] as const;
+const INTERVAL_PRESETS: { label: string; mins: number }[] = [
+  { label: '15m', mins: 15 },
+  { label: '30m', mins: 30 },
+  { label: '1h', mins: 60 },
+  { label: '6h', mins: 360 },
+  { label: '24h', mins: 1440 },
+];
 const pad = (n: number) => String(n).padStart(2, '0');
 const dateSummary = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' });
 
@@ -34,27 +40,29 @@ function toLocalInput(ts: number): string {
 
 function formatInterval(mins: number): string {
   if (mins < 60) return `${mins}m`;
+  if (mins % 1440 === 0) return `${mins / 1440}d`;
   const h = Math.floor(mins / 60);
   const m = mins % 60;
   return m ? `${h}h ${m}m` : `${h}h`;
 }
 
-const MODES: { id: ScheduleMode; label: string; Icon: typeof Clock }[] = [
-  { id: 'SPECIFIC_TIME', label: 'Specific time', Icon: Clock },
-  { id: 'INTERVAL', label: 'Interval', Icon: Repeat },
-  { id: 'BURST_N', label: 'Repeat n', Icon: Layers },
+const MODES: { id: 'SPECIFIC_TIME' | 'INTERVAL'; label: string; Icon: typeof Clock }[] = [
+  { id: 'SPECIFIC_TIME', label: 'Single message', Icon: Clock },
+  { id: 'INTERVAL', label: 'Recurring interval', Icon: Repeat },
 ];
 
 export function TimingControls({
   platform,
   accountId,
-  now,
   extraBulkInHour = 0,
   existingJobs,
   value,
   onChange,
 }: TimingControlsProps) {
   const { scopeRef, bouncePress } = useGSAPAnimation<HTMLDivElement>();
+  const [evalAnchor] = useState(Date.now);
+
+  const isRecurring = value.mode === 'INTERVAL';
 
   const throttle = useMemo(
     () =>
@@ -62,59 +70,43 @@ export function TimingControls({
         platform,
         extraBulkInHour > 0 ? null : value,
         existingJobs,
-        now,
+        evalAnchor,
         extraBulkInHour,
         accountId,
       ),
-    [platform, value, existingJobs, now, extraBulkInHour, accountId],
+    [platform, value, existingJobs, evalAnchor, extraBulkInHour, accountId],
   );
 
-  const selectMode = (mode: ScheduleMode) => {
+  const selectMode = (mode: 'SPECIFIC_TIME' | 'INTERVAL') => {
     if (mode === 'SPECIFIC_TIME') {
-      onChange({ ...value, mode, intervalMinutes: 0, maxRepeats: 1 });
-    } else if (mode === 'INTERVAL') {
-      onChange({
-        ...value,
-        mode,
-        intervalMinutes: value.intervalMinutes > 0 ? value.intervalMinutes : 60,
-        maxRepeats: Math.max(2, value.maxRepeats),
-      });
+      onChange({ ...value, mode: 'SPECIFIC_TIME', intervalMinutes: 0, maxRepeats: 1 });
     } else {
       onChange({
         ...value,
-        mode: 'BURST_N',
-        intervalMinutes: 0,
-        maxRepeats: value.maxRepeats > 1 ? value.maxRepeats : 3,
+        mode: 'INTERVAL',
+        intervalMinutes: value.intervalMinutes > 0 ? value.intervalMinutes : 30,
+        maxRepeats: value.maxRepeats > 1 ? value.maxRepeats : 5,
       });
     }
   };
 
   const setRepeats = (raw: number) => {
-    const next = Math.min(999, Math.max(1, Math.floor(raw) || 1));
-    if (value.mode === 'SPECIFIC_TIME' && next > 1) {
-      onChange({ ...value, mode: 'BURST_N', intervalMinutes: 0, maxRepeats: next });
-    } else if (value.mode === 'BURST_N' && next === 1) {
-      onChange({ ...value, mode: 'SPECIFIC_TIME', intervalMinutes: 0, maxRepeats: 1 });
-    } else {
-      onChange({ ...value, maxRepeats: next });
-    }
+    const next = Math.min(999, Math.max(2, Math.floor(raw) || 2));
+    onChange({ ...value, mode: 'INTERVAL', maxRepeats: next });
   };
 
   const jitterNote = value.jitterPercent > 0 ? ` · ±${value.jitterPercent}% jitter` : '';
-  const summary =
-    value.mode === 'SPECIFIC_TIME'
-      ? `Sends once on ${dateSummary.format(value.targetTimestamp)}`
-      : value.mode === 'INTERVAL'
-        ? `Sends every ${formatInterval(value.intervalMinutes)}, ${value.maxRepeats} times${jitterNote}`
-        : `Sends ${value.maxRepeats} times in a row (1.5s gap${jitterNote}) at ${dateSummary.format(value.targetTimestamp)}`;
+  const summary = !isRecurring
+    ? `Sends once on ${dateSummary.format(value.targetTimestamp)}${jitterNote}`
+    : `Sends every ${formatInterval(value.intervalMinutes)}, up to ${value.maxRepeats} times${jitterNote}`;
 
   return (
     <div ref={scopeRef} className="space-y-4">
       <div className="space-y-2">
         <span className="block text-xs font-medium text-fg-2">Schedule mode</span>
-        <div role="radiogroup" aria-label="Schedule mode" className="grid grid-cols-3 gap-2">
+        <div role="radiogroup" aria-label="Schedule mode" className="grid grid-cols-2 gap-2">
           {MODES.map(({ id, label, Icon }) => {
-            const active = value.mode === id;
+            const active = (isRecurring ? 'INTERVAL' : 'SPECIFIC_TIME') === id;
             return (
               <button
                 key={id}
@@ -138,7 +130,7 @@ export function TimingControls({
       <div className="space-y-2">
         <div className="flex items-center justify-between gap-2">
           <label htmlFor="target-datetime" className="text-xs font-medium text-fg-2">
-            {value.mode === 'SPECIFIC_TIME' ? 'Delivery time' : 'Start time'}
+            {!isRecurring ? 'Delivery time' : 'Start time'}
           </label>
           <button
             type="button"
@@ -167,82 +159,112 @@ export function TimingControls({
         </div>
       </div>
 
-      <div className="grid gap-4 sm:grid-cols-[1fr_148px]">
-        <div className="space-y-2">
-          <div className="flex items-center justify-between gap-2">
-            <label htmlFor="interval-slider" className="text-xs font-medium text-fg-2">
-              Interval
-            </label>
-            <span className="font-mono text-xs tabular-nums text-fg-2">
-              {value.mode === 'INTERVAL' ? `${value.intervalMinutes} min (${formatInterval(value.intervalMinutes)})` : 'Off'}
-            </span>
+      {isRecurring && (
+        <div className="space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-1.5">
+            <span className="text-xs font-medium text-fg-2">Interval presets</span>
+            <div className="flex flex-wrap items-center gap-1">
+              {INTERVAL_PRESETS.map((p) => (
+                <button
+                  key={p.mins}
+                  type="button"
+                  onClick={(e) => {
+                    bouncePress(e.currentTarget);
+                    onChange({
+                      ...value,
+                      mode: 'INTERVAL',
+                      intervalMinutes: p.mins,
+                      maxRepeats: Math.max(2, value.maxRepeats),
+                    });
+                  }}
+                  className={`neu-keycap cursor-pointer px-2 ${
+                    value.intervalMinutes === p.mins ? 'text-fg' : 'text-fg-3'
+                  }`}
+                >
+                  {p.label}
+                </button>
+              ))}
+            </div>
           </div>
-          <input
-            id="interval-slider"
-            type="range"
-            min={1}
-            max={240}
-            step={1}
-            value={value.mode === 'INTERVAL' ? value.intervalMinutes : 0}
-            onChange={(e) => {
-              const mins = Math.max(1, Number(e.target.value));
-              onChange({
-                ...value,
-                mode: 'INTERVAL',
-                intervalMinutes: mins,
-                maxRepeats: Math.max(2, value.maxRepeats),
-              });
-            }}
-            className="neu-slider mt-1 w-full"
-          />
-          <div className="flex justify-between font-mono text-[11px] tabular-nums text-fg-3">
-            <span>1m</span>
-            <span>60m</span>
-            <span>120m</span>
-            <span>240m</span>
-          </div>
-        </div>
 
-        <div className="space-y-2">
-          <label htmlFor="repeat-count" className="block text-xs font-medium text-fg-2">
-            Repeat count
-          </label>
-          <div className="flex items-center gap-1.5">
-            <button
-              type="button"
-              aria-label="Decrease repeats"
-              disabled={value.maxRepeats <= 1}
-              onClick={(e) => {
-                bouncePress(e.currentTarget);
-                setRepeats(value.maxRepeats - 1);
-              }}
-              className="neu-btn h-10 w-9 shrink-0 px-0"
-            >
-              <Minus {...iconProps} />
-            </button>
-            <input
-              id="repeat-count"
-              type="number"
-              min={1}
-              max={999}
-              value={value.maxRepeats}
-              onChange={(e) => setRepeats(Number(e.target.value))}
-              className="neu-inset shadow-neu-inset h-10 w-full bg-transparent text-center font-mono text-sm tabular-nums text-fg outline-none"
-            />
-            <button
-              type="button"
-              aria-label="Increase repeats"
-              onClick={(e) => {
-                bouncePress(e.currentTarget);
-                setRepeats(value.maxRepeats + 1);
-              }}
-              className="neu-btn h-10 w-9 shrink-0 px-0"
-            >
-              <Plus {...iconProps} />
-            </button>
+          <div className="grid gap-4 sm:grid-cols-[1fr_148px]">
+            <div className="space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <label htmlFor="interval-slider" className="text-xs font-medium text-fg-2">
+                  Repeat every
+                </label>
+                <span className="font-mono text-xs tabular-nums text-fg-2">
+                  {formatInterval(value.intervalMinutes)}
+                </span>
+              </div>
+              <input
+                id="interval-slider"
+                type="range"
+                min={1}
+                max={240}
+                step={1}
+                value={Math.min(240, Math.max(1, value.intervalMinutes))}
+                onChange={(e) => {
+                  const mins = Math.max(1, Number(e.target.value));
+                  onChange({
+                    ...value,
+                    mode: 'INTERVAL',
+                    intervalMinutes: mins,
+                    maxRepeats: Math.max(2, value.maxRepeats),
+                  });
+                }}
+                className="neu-slider mt-1 w-full"
+              />
+              <div className="flex justify-between font-mono text-[11px] tabular-nums text-fg-3">
+                <span>1m</span>
+                <span>60m</span>
+                <span>120m</span>
+                <span>240m</span>
+              </div>
+            </div>
+
+            <div className="space-y-2">
+              <label htmlFor="repeat-count" className="block text-xs font-medium text-fg-2">
+                Repeat limit
+              </label>
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  aria-label="Decrease repeats"
+                  disabled={value.maxRepeats <= 2}
+                  onClick={(e) => {
+                    bouncePress(e.currentTarget);
+                    setRepeats(value.maxRepeats - 1);
+                  }}
+                  className="neu-btn h-10 w-9 shrink-0 px-0"
+                >
+                  <Minus {...iconProps} />
+                </button>
+                <input
+                  id="repeat-count"
+                  type="number"
+                  min={2}
+                  max={999}
+                  value={value.maxRepeats}
+                  onChange={(e) => setRepeats(Number(e.target.value))}
+                  className="neu-inset shadow-neu-inset h-10 w-full bg-transparent text-center font-mono text-sm tabular-nums text-fg outline-none"
+                />
+                <button
+                  type="button"
+                  aria-label="Increase repeats"
+                  onClick={(e) => {
+                    bouncePress(e.currentTarget);
+                    setRepeats(value.maxRepeats + 1);
+                  }}
+                  className="neu-btn h-10 w-9 shrink-0 px-0"
+                >
+                  <Plus {...iconProps} />
+                </button>
+              </div>
+            </div>
           </div>
         </div>
-      </div>
+      )}
 
       {/* Anti-spam Humanize Jitter */}
       <div className="flex flex-wrap items-center justify-between gap-2 pt-1">

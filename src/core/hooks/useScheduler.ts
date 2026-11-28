@@ -2,16 +2,29 @@ import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import type { JobStatus } from '../../types';
 import { scheduler } from '../scheduler/SchedulerEngine';
 
-export function useScheduler() {
-  const jobs = useSyncExternalStore(scheduler.subscribe, scheduler.getJobs);
+/**
+ * Localized 1s clock hook used ONLY inside live countdown components (`QueueClock`, active `JobCard`)
+ * so `App.tsx` and the `Composer` form never re-render on clock ticks.
+ */
+export function useNow(enabled = true, intervalMs = 1000): number {
   const [now, setNow] = useState(Date.now);
 
   useEffect(() => {
+    if (!enabled) return;
+    const id = setInterval(() => setNow(Date.now()), intervalMs);
+    return () => clearInterval(id);
+  }, [enabled, intervalMs]);
+
+  return now;
+}
+
+export function useScheduler() {
+  const jobs = useSyncExternalStore(scheduler.subscribe, scheduler.getJobs);
+
+  useEffect(() => {
     const release = scheduler.start();
-    const clock = setInterval(() => setNow(Date.now()), 1000);
     return () => {
       release();
-      clearInterval(clock);
     };
   }, []);
 
@@ -61,7 +74,6 @@ export function useScheduler() {
   return {
     jobs,
     activeStats,
-    now,
     addJob: scheduler.add,
     addBatchJobs: scheduler.addBatch,
     togglePauseJob: scheduler.togglePause,

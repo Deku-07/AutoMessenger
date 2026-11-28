@@ -12,9 +12,13 @@ const backingStore = new Map<string, string>();
 const { VaultStorage, emptyVault } = await import('../core/security/VaultStorage.ts');
 const { AdapterRegistry } = await import('../core/adapters/PlatformAdapters.ts');
 const { evaluateThrottleRisk } = await import('../core/scheduler/SafetyLimits.ts');
-const { SchedulerEngine, applyJitterMs, computeBackoffMs } = await import(
-  '../core/scheduler/SchedulerEngine.ts'
-);
+const {
+  PLATFORM_COLLISION_STAGGER_MS,
+  PLATFORM_DISPATCH_SPACING_MS,
+  SchedulerEngine,
+  applyJitterMs,
+  computeBackoffMs,
+} = await import('../core/scheduler/SchedulerEngine.ts');
 
 describe('SchedulerEngine multi-account rotation, bulk controls & resilience', () => {
   beforeEach(async () => {
@@ -142,5 +146,64 @@ describe('SchedulerEngine multi-account rotation, bulk controls & resilience', (
 
     const rotatedAcc = evaluateThrottleRisk('tiktok', null, [], now, 40, ROTATE_ALL_ACCOUNTS);
     expect(rotatedAcc.exceeded).toBe(false); // 40 <= 75/hr across 3 rotated accounts
+  });
+
+  it('serializes simultaneous same-platform jobs (p1 and p2) so they never overlap in-flight', async () => {
+    let activeOnWhatsApp = 0;
+    let maxConcurrentOnWhatsApp = 0;
+    const deliveredLog: string[] = [];
+
+    vi.spyOn(AdapterRegistry.whatsapp, 'sendMessage').mockImplementation(async (to, body) => {
+      activeOnWhatsApp++;
+      maxConcurrentOnWhatsApp = Math.max(maxConcurrentOnWhatsApp, activeOnWhatsApp);
+      await new Promise((r) => setTimeout(r, 25));
+      deliveredLog.push(`${to}:${body}`);
+      activeOnWhatsApp--;
+      return { success: true, messageId: `wamid.${deliveredLog.length}`, timestamp: Date.now() };
+    });
+
+    const engine = new SchedulerEngine();
+    for (const j of [...engine.getJobs()]) engine.remove(j.id);
+
+    const exactSameTime = Date.now() + 60_000;
+    const [j1, j2] = engine.addBatch([
+      {
+        platform: 'whatsapp',
+        recipient: '+14155550111',
+        message: 'hi p1',
+        mode: 'SPECIFIC_TIME',
+        targetTimestamp: exactSameTime,
+        intervalMinutes: 0,
+        maxRepeats: 1,
+      },
+      {
+        platform: 'whatsapp',
+        recipient: '+14155550112',
+        message: 'hi p2',
+        mode: 'SPECIFIC_TIME',
+        targetTimestamp: exactSameTime,
+        intervalMinutes: 0,
+        maxRepeats: 1,
+      },
+    ]);
+
+    // Collision stagger assigns T and T + 4000ms immediately
+    expect(j2!.nextRunTimestamp - j1!.nextRunTimestamp).toBeGreaterThanOrEqual(
+      PLATFORM_COLLISION_STAGGER_MS,
+    );
+
+    // Even if both become overdue at the exact same tick, only p1 fires first
+    engine.tick(exactSameTime + 10_000);
+    await vi.waitFor(() => expect(deliveredLog).toEqual(['+14155550111:hi p1']));
+    expect(maxConcurrentOnWhatsApp).toBe(1);
+
+    // Advance past the 3s safety spacing + 4s stagger so p2 dispatches cleanly in isolation
+    const pendingJ2 = engine.getJobs().find((j) => j.id === j2!.id)!;
+    expect(pendingJ2.status).toBe('SCHEDULED');
+    engine.tick(Math.max(pendingJ2.nextRunTimestamp, Date.now() + PLATFORM_DISPATCH_SPACING_MS) + 50);
+    await vi.waitFor(() =>
+      expect(deliveredLog).toEqual(['+14155550111:hi p1', '+14155550112:hi p2']),
+    );
+    expect(maxConcurrentOnWhatsApp).toBe(1);
   });
 });

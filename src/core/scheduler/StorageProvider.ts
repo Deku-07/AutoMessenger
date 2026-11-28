@@ -28,9 +28,9 @@ export function demoJobs(now = Date.now()): ScheduledJob[] {
       intervalMinutes: 60, maxRepeats: 24,
     },
     {
-      platform: 'x', recipient: '@abcd', message: 'abcd message', mode: 'BURST_N',
-      targetTimestamp: now + 90_000, // fires 90 s after first load so the burst is observable
-      intervalMinutes: 0, maxRepeats: 3,
+      platform: 'x', recipient: '@abcd', message: 'abcd message', mode: 'INTERVAL',
+      targetTimestamp: now + 90_000,
+      intervalMinutes: 30, maxRepeats: 3,
     },
   ];
   return drafts.map((d) => createJob(d, now));

@@ -1,5 +1,5 @@
 import { X } from 'lucide-react';
-import { useEffect, useMemo, useRef, useSyncExternalStore } from 'react';
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { AdapterRegistry } from '../../core/adapters/PlatformAdapters';
 import { useGSAPAnimation } from '../../core/hooks/useGSAPAnimation';
 import { computeAnalytics } from '../../core/scheduler/AnalyticsEngine';
@@ -8,15 +8,17 @@ import type { ScheduledJob } from '../../types';
 
 interface AnalyticsDashboardProps {
   jobs: ScheduledJob[];
-  now: number;
+  now?: number;
   onClose: () => void;
 }
 
 const iconProps = { size: 16, strokeWidth: 1.5 };
 const GAUGE_ARC_LEN = Math.PI * 52; // Semicircle radius 52
 
-export function AnalyticsDashboard({ jobs, now, onClose }: AnalyticsDashboardProps) {
+export function AnalyticsDashboard({ jobs, now: nowProp, onClose }: AnalyticsDashboardProps) {
   const vault = useSyncExternalStore(VaultStorage.subscribe, VaultStorage.getAll);
+  const [openedAt] = useState(Date.now);
+  const now = nowProp ?? openedAt;
   const gaugeArcRef = useRef<SVGPathElement | null>(null);
 
   const snapshot = useMemo(() => computeAnalytics(jobs, vault, now), [jobs, vault, now]);

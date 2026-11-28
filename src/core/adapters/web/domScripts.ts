@@ -8,8 +8,8 @@ export interface DomAutomationSpec {
 }
 
 /**
- * Executes standard DOM events (`InputEvent`, `MouseEvent`, `KeyboardEvent`) directly
- * against a Document (used in-process for unit testing and serialized for Tauri WebView eval).
+ * Executes atomic text insertion and send action against a Document
+ * (used in-process for unit testing and mirrored by `buildWebviewDomScript`).
  */
 export function executeDomDispatchOnDocument(
   doc: Document,
@@ -26,19 +26,6 @@ export function executeDomDispatchOnDocument(
     return null;
   };
 
-  const makeInputEv = (type: 'beforeinput' | 'input') =>
-    typeof InputEvent === 'function'
-      ? new InputEvent(type, {
-          bubbles: true,
-          cancelable: type === 'beforeinput',
-          inputType: 'insertText',
-          data: spec.message,
-        })
-      : Object.assign(new Event(type, { bubbles: true, cancelable: type === 'beforeinput' }), {
-          inputType: 'insertText',
-          data: spec.message,
-        });
-
   const makeMouseEv = (type: 'mousedown' | 'mouseup' | 'click') =>
     typeof MouseEvent === 'function'
       ? new MouseEvent(type, { bubbles: true })
@@ -54,11 +41,36 @@ export function executeDomDispatchOnDocument(
         });
 
   const composer = findFirst(spec.composerSelectors);
+  const existingText = composer ? (composer.textContent ?? '').trim() : '';
+
+  // Atomic single-mechanism text write:
+  // - If skipTextInjection is true (WhatsApp Web ?text=...), never re-inject when text is already populated.
+  // - Otherwise use execCommand('selectAll' + 'insertText') exclusively without duplicate beforeinput/input events.
   if (composer && !spec.skipTextInjection) {
     composer.focus();
-    composer.dispatchEvent(makeInputEv('beforeinput'));
-    composer.textContent = spec.message;
-    composer.dispatchEvent(makeInputEv('input'));
+    const docWithExec = doc as Document & {
+      execCommand?: (commandId: string, showUI?: boolean, value?: string) => boolean;
+    };
+    if (typeof docWithExec.execCommand === 'function') {
+      docWithExec.execCommand('selectAll', false);
+      docWithExec.execCommand('insertText', false, spec.message);
+    } else {
+      composer.textContent = spec.message;
+      const inputEv =
+        typeof InputEvent === 'function'
+          ? new InputEvent('input', {
+              bubbles: true,
+              inputType: 'insertText',
+              data: spec.message,
+            })
+          : Object.assign(new Event('input', { bubbles: true }), {
+              inputType: 'insertText',
+              data: spec.message,
+            });
+      composer.dispatchEvent(inputEv);
+    }
+  } else if (composer && spec.skipTextInjection && existingText.length > 0) {
+    composer.focus();
   }
 
   const sendBtn = findFirst(spec.sendButtonSelectors);
@@ -101,9 +113,10 @@ export function buildWebviewDomScript(spec: DomAutomationSpec): string {
       composer = find(spec.composerSelectors);
       sendBtn = find(spec.sendButtonSelectors);
       if (spec.skipTextInjection) {
-        if (sendBtn) break;
-        if (composer && attempt >= 6) break;
-      } else if (composer || sendBtn) {
+        const currentText = composer ? (composer.textContent || '').trim() : '';
+        if (sendBtn || (composer && currentText.length > 0)) break;
+        if (composer && attempt >= 10) break;
+      } else if (composer) {
         break;
       }
       if (!composer && !clickedPre && spec.preComposerClickText && attempt >= 4) {
@@ -119,26 +132,28 @@ export function buildWebviewDomScript(spec: DomAutomationSpec): string {
       await sleep(500);
     }
 
-    const needsTextInjection =
-      composer && (!spec.skipTextInjection || (!sendBtn && !(composer.textContent || '').trim()));
-    if (needsTextInjection) {
-      composer.focus();
-      composer.dispatchEvent(new InputEvent('beforeinput', { bubbles: true, cancelable: true, inputType: 'insertText', data: spec.message }));
-      if (typeof document.execCommand === 'function') {
+    if (composer) {
+      const prefilled = (composer.textContent || '').trim();
+      if (spec.skipTextInjection) {
+        // WhatsApp Web pre-populates ?text= from the URL; only inject if URL hydration left composer completely blank
+        if (!prefilled && !sendBtn) {
+          composer.focus();
+          document.execCommand('selectAll', false);
+          document.execCommand('insertText', false, spec.message);
+          await sleep(250);
+        }
+      } else {
+        // Atomic overwrite for Lexical / Draft.js / ProseMirror — DO NOT fire extra beforeinput/input events
+        composer.focus();
         document.execCommand('selectAll', false);
         document.execCommand('insertText', false, spec.message);
-      } else {
-        composer.textContent = spec.message;
+        await sleep(250);
       }
-      composer.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertText', data: spec.message }));
-      await sleep(220);
       sendBtn = find(spec.sendButtonSelectors);
     }
 
     if (sendBtn) {
       sendBtn.focus();
-      sendBtn.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
-      sendBtn.dispatchEvent(new MouseEvent('mouseup', { bubbles: true, cancelable: true }));
       sendBtn.click();
       return 'sent_via_button';
     }

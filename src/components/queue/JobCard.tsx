@@ -1,13 +1,13 @@
 import { MessageSquareReply, Pause, Play, Trash2, Zap } from 'lucide-react';
-import { useEffect, useRef } from 'react';
+import { memo } from 'react';
 import { AdapterRegistry } from '../../core/adapters/PlatformAdapters';
 import { useGSAPAnimation } from '../../core/hooks/useGSAPAnimation';
+import { useNow } from '../../core/hooks/useScheduler';
 import { BURST_GAP_MS, computeBackoffMs } from '../../core/scheduler/SchedulerEngine';
 import type { ScheduledJob, ScheduleMode } from '../../types';
 
 interface JobCardProps {
   job: ScheduledJob;
-  now: number;
   onTogglePause: (id: string) => void;
   onDelete: (id: string) => void;
   onRunNow: (id: string) => void;
@@ -47,31 +47,26 @@ function getRingProgress(job: ScheduledJob, now: number): number {
 }
 
 const modeText = (j: ScheduledJob): Record<ScheduleMode, string> => ({
-  SPECIFIC_TIME: 'Specific time',
+  SPECIFIC_TIME: 'Single message',
   INTERVAL: `Every ${j.intervalMinutes}m`,
-  BURST_N: `${j.maxRepeats} in a row`,
+  BURST_N: `Repeat ${j.maxRepeats}×`,
 });
 
-export function JobCard({ job, now, onTogglePause, onDelete, onRunNow, onSimulateReply }: JobCardProps) {
-  const { scopeRef, createTimeline, bouncePress } = useGSAPAnimation<HTMLElement>();
-  const ringRef = useRef<SVGCircleElement | null>(null);
+export const JobCard = memo(function JobCard({
+  job,
+  onTogglePause,
+  onDelete,
+  onRunNow,
+  onSimulateReply,
+}: JobCardProps) {
+  const { scopeRef, bouncePress } = useGSAPAnimation<HTMLElement>();
+  const liveTick = job.status === 'SCHEDULED' || job.status === 'RETRYING';
+  const now = useNow(liveTick, 1000);
   const progress = getRingProgress(job, now);
   const done = job.status === 'COMPLETED';
   const running = job.status === 'RUNNING';
   const pausedOrFailed = job.status === 'PAUSED' || job.status === 'FAILED';
   const lastLog = job.logs.at(-1);
-
-  useEffect(() => {
-    if (!ringRef.current) return;
-    const offset = RING_CIRCUMFERENCE * (1 - progress);
-    const liveTick = job.status === 'SCHEDULED' || job.status === 'RETRYING';
-    createTimeline().to(ringRef.current, {
-      strokeDashoffset: offset,
-      duration: liveTick ? 0.95 : 0.35,
-      ease: liveTick ? 'none' : 'power2.out',
-      overwrite: 'auto',
-    });
-  }, [progress, job.status, createTimeline]);
 
   const statusReadout = {
     SCHEDULED: formatCountdown(job.nextRunTimestamp - now),
@@ -81,6 +76,8 @@ export function JobCard({ job, now, onTogglePause, onDelete, onRunNow, onSimulat
     COMPLETED: 'Completed',
     FAILED: 'Failed',
   }[job.status];
+
+  const dashOffset = RING_CIRCUMFERENCE * (1 - progress);
 
   return (
     <article
@@ -156,7 +153,6 @@ export function JobCard({ job, now, onTogglePause, onDelete, onRunNow, onSimulat
                   strokeWidth="3"
                 />
                 <circle
-                  ref={ringRef}
                   cx="22"
                   cy="22"
                   r={RING_R}
@@ -165,7 +161,12 @@ export function JobCard({ job, now, onTogglePause, onDelete, onRunNow, onSimulat
                   strokeWidth="3"
                   strokeLinecap="round"
                   strokeDasharray={RING_CIRCUMFERENCE}
-                  strokeDashoffset={RING_CIRCUMFERENCE}
+                  style={{
+                    strokeDashoffset: dashOffset,
+                    transition: liveTick
+                      ? 'stroke-dashoffset 0.95s linear'
+                      : 'stroke-dashoffset 0.35s ease-out',
+                  }}
                 />
               </svg>
               <span className="absolute inset-0 flex items-center justify-center font-mono text-[11px] tabular-nums text-fg-2">
@@ -232,4 +233,4 @@ export function JobCard({ job, now, onTogglePause, onDelete, onRunNow, onSimulat
       </div>
     </article>
   );
-}
+});

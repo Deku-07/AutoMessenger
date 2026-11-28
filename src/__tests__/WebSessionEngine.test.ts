@@ -120,8 +120,11 @@ describe('Stage 9: Zero-API Embedded Browser Sessions, DOM Automation & Web Brid
     const serialized = buildWebviewDomScript(ig.spec);
     expect(serialized).toContain('Hello IG');
     expect(serialized).toContain('sent_via_button');
+    // Must use atomic execCommand('insertText') without duplicate beforeinput / input events
+    expect(serialized).toContain("execCommand('insertText', false, spec.message)");
+    expect(serialized).not.toContain('new InputEvent');
 
-    // Case A: Composer + Send button present -> injects text and clicks Send button
+    // Case A: Composer + Send button present -> injects text once and clicks Send button
     const composer = new MockElement();
     const sendBtn = new MockElement();
     const docWithBtn = createMockDocument({
@@ -132,8 +135,47 @@ describe('Stage 9: Zero-API Embedded Browser Sessions, DOM Automation & Web Brid
     expect(resBtn).toEqual({ dispatched: true, method: 'button' });
     expect(composer.focused).toBe(true);
     expect(composer.textContent).toBe('Hello IG');
-    expect(composer.events).toEqual(['beforeinput', 'input']);
+    expect(composer.events).toEqual(['input']);
     expect(sendBtn.events).toEqual(['mousedown', 'mouseup', 'click']);
+
+    // Case A2: Document with execCommand -> inserts exact message once ("hi", never "hihihi")
+    const execCalls: [string, string | undefined][] = [];
+    const lexicalComposer = new MockElement();
+    const lexicalBtn = new MockElement();
+    const docWithExec = {
+      querySelector: (selector: string) =>
+        selector === ig.spec.composerSelectors[0]
+          ? lexicalComposer
+          : selector === ig.spec.sendButtonSelectors[0]
+            ? lexicalBtn
+            : null,
+      execCommand: (cmd: string, _ui?: boolean, val?: string) => {
+        execCalls.push([cmd, val]);
+        if (cmd === 'selectAll') lexicalComposer.textContent = '';
+        if (cmd === 'insertText' && val) lexicalComposer.textContent += val;
+        return true;
+      },
+    } as unknown as Document;
+    executeDomDispatchOnDocument(docWithExec, { ...ig.spec, message: 'hi' });
+    expect(lexicalComposer.textContent).toBe('hi');
+    expect(lexicalComposer.events).toEqual([]); // No extra synthetic beforeinput/input events fired
+    expect(execCalls).toEqual([
+      ['selectAll', undefined],
+      ['insertText', 'hi'],
+    ]);
+
+    // Case A3: WhatsApp Web skipTextInjection -> keeps URL-hydrated text untouched and only clicks Send
+    const waComposer = new MockElement();
+    waComposer.textContent = 'hi';
+    const waBtn = new MockElement();
+    const waDoc = createMockDocument({
+      [wa.spec.composerSelectors[0]!]: waComposer,
+      [wa.spec.sendButtonSelectors[0]!]: waBtn,
+    });
+    executeDomDispatchOnDocument(waDoc, { ...wa.spec, message: 'hi' });
+    expect(waComposer.textContent).toBe('hi');
+    expect(waComposer.events).toEqual([]);
+    expect(waBtn.events).toContain('click');
 
     // Case B: Only Lexical/DraftJS composer present -> dispatches Enter keydown fallback
     const composerOnly = new MockElement();

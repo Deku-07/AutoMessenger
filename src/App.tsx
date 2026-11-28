@@ -53,7 +53,6 @@ export default function App() {
   const {
     jobs,
     activeStats,
-    now,
     addJob,
     addBatchJobs,
     togglePauseJob,
@@ -362,7 +361,6 @@ export default function App() {
           <TimingControls
             platform={platform}
             accountId={accountId || undefined}
-            now={now}
             extraBulkInHour={extraBulkInHour}
             existingJobs={jobs}
             value={timing}
@@ -394,7 +392,6 @@ export default function App() {
           <QueueMonitor
             jobs={jobs}
             stats={activeStats}
-            now={now}
             onTogglePause={togglePauseJob}
             onPauseAll={pauseAllJobs}
             onResumeAll={resumeAllJobs}
@@ -525,7 +522,7 @@ export default function App() {
       {webSessionsOpen && <WebSessionManager onClose={() => setWebSessionsOpen(false)} />}
       {themesOpen && <ThemeCustomizerModal onClose={() => setThemesOpen(false)} />}
       {analyticsOpen && (
-        <AnalyticsDashboard jobs={jobs} now={now} onClose={() => setAnalyticsOpen(false)} />
+        <AnalyticsDashboard jobs={jobs} onClose={() => setAnalyticsOpen(false)} />
       )}
       {batchOpen && (
         <BatchImportModal

@@ -12,7 +12,7 @@ import {
 import { useEffect, useMemo, useState } from 'react';
 import { AdapterRegistry, PLATFORMS } from '../../core/adapters/PlatformAdapters';
 import { useGSAPAnimation } from '../../core/hooks/useGSAPAnimation';
-import type { useScheduler } from '../../core/hooks/useScheduler';
+import { useNow, type useScheduler } from '../../core/hooks/useScheduler';
 import type { PlatformType, ScheduledJob } from '../../types';
 import { JobCard } from './JobCard';
 
@@ -21,7 +21,6 @@ type FilterTab = 'ALL' | 'ACTIVE' | 'DONE';
 interface QueueMonitorProps {
   jobs: ScheduledJob[];
   stats: ReturnType<typeof useScheduler>['activeStats'];
-  now: number;
   onTogglePause: (id: string) => void;
   onPauseAll: () => void;
   onResumeAll: () => void;
@@ -37,10 +36,18 @@ interface QueueMonitorProps {
 const iconProps = { size: 16, strokeWidth: 1.5 };
 const PAGE_SIZES = [25, 50, 100] as const;
 
+function QueueClock({ totalJobs }: { totalJobs: number }) {
+  const now = useNow(true, 1000);
+  return (
+    <p className="font-mono text-xs tabular-nums text-fg-3">
+      Clock {new Date(now).toLocaleTimeString()} · 1s tick · {totalJobs} total jobs
+    </p>
+  );
+}
+
 export function QueueMonitor({
   jobs,
   stats,
-  now,
   onTogglePause,
   onPauseAll,
   onResumeAll,
@@ -138,9 +145,7 @@ export function QueueMonitor({
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h2 className="text-base font-medium text-fg">Dispatch queue</h2>
-            <p className="font-mono text-xs tabular-nums text-fg-3">
-              Clock {new Date(now).toLocaleTimeString()} · 1s tick · {stats.total} total jobs
-            </p>
+            <QueueClock totalJobs={stats.total} />
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
@@ -333,7 +338,6 @@ export function QueueMonitor({
               <JobCard
                 key={job.id}
                 job={job}
-                now={now}
                 onTogglePause={onTogglePause}
                 onDelete={onDelete}
                 onRunNow={onRunNow}
