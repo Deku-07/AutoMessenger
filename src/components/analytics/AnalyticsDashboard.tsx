@@ -91,7 +91,7 @@ export function AnalyticsDashboard({ jobs, now: nowProp, onClose }: AnalyticsDas
     [
       'Active accounts',
       snapshot.activeAccounts.toLocaleString(),
-      'Configured across 5 platforms',
+      'Configured across 7 platforms',
     ],
   ];
 

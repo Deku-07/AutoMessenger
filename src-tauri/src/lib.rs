@@ -223,7 +223,8 @@ pub fn run() {
             session::close_platform_session,
             session::check_session_status,
             session::dispatch_dom_message,
-            session::open_external_browser
+            session::open_external_browser,
+            session::fetch_youtube_feed
         ]);
 
     #[cfg(desktop)]

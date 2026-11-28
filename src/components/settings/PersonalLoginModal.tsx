@@ -53,6 +53,18 @@ const PLATFORM_LOGIN_META: Record<
     handlePlaceholder: '@yourhandle',
     tokenLabel: 'OAuth 2.0 PKCE user access token',
   },
+  gmail: {
+    title: 'Sign in with Google (Gmail OAuth 2.0)',
+    handleLabel: 'Your Gmail address',
+    handlePlaceholder: 'you@gmail.com',
+    tokenLabel: 'Google OAuth 2.0 access token',
+  },
+  youtube: {
+    title: 'Sign in with Google (YouTube Session)',
+    handleLabel: 'Your YouTube @handle',
+    handlePlaceholder: '@yourchannel',
+    tokenLabel: 'YouTube OAuth 2.0 access token',
+  },
 };
 
 export function PersonalLoginModal({
@@ -84,6 +96,14 @@ export function PersonalLoginModal({
     }
     if (platform === 'tiktok') {
       return (currentCredentials as PlatformCredentialsMap['tiktok']).personalHandle || '';
+    }
+    if (platform === 'gmail') {
+      const gm = currentCredentials as PlatformCredentialsMap['gmail'];
+      return gm.personalEmail || gm.emailAddress || '';
+    }
+    if (platform === 'youtube') {
+      const yt = currentCredentials as PlatformCredentialsMap['youtube'];
+      return yt.personalHandle || yt.channelHandle || '';
     }
     return (currentCredentials as PlatformCredentialsMap['x']).personalHandle || '';
   });
@@ -204,6 +224,35 @@ export function PersonalLoginModal({
           ...(clientIdInput.trim() && { clientKey: clientIdInput.trim() }),
         },
         normalized,
+      );
+      return;
+    }
+
+    if (platform === 'gmail') {
+      const base = currentCredentials as PlatformCredentialsMap['gmail'];
+      onConnected(
+        {
+          ...base,
+          authMode: 'WEB_SESSION',
+          personalEmail: cleanHandle,
+          sessionToken: tokenValue,
+        },
+        cleanHandle,
+      );
+      return;
+    }
+
+    if (platform === 'youtube') {
+      const normalizedYt = cleanHandle.startsWith('@') ? cleanHandle : `@${cleanHandle}`;
+      const base = currentCredentials as PlatformCredentialsMap['youtube'];
+      onConnected(
+        {
+          ...base,
+          authMode: 'WEB_SESSION',
+          personalHandle: normalizedYt,
+          sessionToken: tokenValue,
+        },
+        normalizedYt,
       );
       return;
     }

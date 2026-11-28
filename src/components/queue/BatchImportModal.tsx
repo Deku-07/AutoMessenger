@@ -48,6 +48,17 @@ const SAMPLE_BY_PLATFORM: Record<PlatformType, string> = {
     '@design_sys, "{Hello|Hey} {recipient}, sharing the build link",',
     '@infra_lead, "Ping at {time} · id {random_id}",',
   ].join('\n'),
+  gmail: [
+    'recipient, message, custom_time',
+    'contact@example.com, "{Hello|Hi} {recipient}, following up on our proposal for {date}",',
+    'ops@studio.io, "{Hi|Good day} {recipient}, status check #{random_id}",',
+    'billing@company.org, "Quick reminder regarding invoice review at {time}",',
+  ].join('\n'),
+  youtube: [
+    'recipient, message, custom_time',
+    'dQw4w9WgXcQ, "{Great breakdown!|Loved this upload!} Sharing thoughts at {time}",',
+    'https://www.youtube.com/watch?v=aqz-KE-bpKQ, "{Awesome production|Super clear walkthrough} · #{random_id}",',
+  ].join('\n'),
 };
 
 export function BatchImportModal({
@@ -165,7 +176,7 @@ export function BatchImportModal({
           <div className="grid gap-4 md:grid-cols-[1fr_240px_auto] md:items-end">
             <div className="space-y-1.5">
               <span className="block text-xs font-medium text-fg-2">Platform</span>
-              <div className="grid grid-cols-5 gap-1.5">
+              <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-4 md:grid-cols-7">
                 {PLATFORMS.map((p) => {
                   const active = p === platform;
                   return (

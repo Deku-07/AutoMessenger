@@ -156,18 +156,33 @@ export const JobCard = memo(function JobCard({
           </div>
 
           <div className="neu-inset shadow-neu-inset space-y-1 px-3.5 py-2.5">
-            <p className="break-words text-sm text-fg">{job.message}</p>
-            {!done && hasTemplateTokens(job.message, job.sequenceVariables) && (
+            {job.subject && (
               <p className="break-words font-mono text-xs text-fg-2">
-                Next #{job.currentCount + 1}:{' '}
-                {resolveTemplate(job.message, {
-                  recipient: job.recipient,
-                  currentCount: job.currentCount,
-                  sequenceVariables: job.sequenceVariables,
-                  now: job.nextRunTimestamp,
-                })}
+                Subject: <span className="text-fg">{job.subject}</span>
               </p>
             )}
+            <p className="break-words text-sm text-fg">{job.message}</p>
+            {!done &&
+              (hasTemplateTokens(job.message, job.sequenceVariables) ||
+                (job.subject ? hasTemplateTokens(job.subject, job.sequenceVariables) : false)) && (
+                <p className="break-words font-mono text-xs text-fg-2">
+                  Next #{job.currentCount + 1}:{' '}
+                  {job.subject
+                    ? `[${resolveTemplate(job.subject, {
+                        recipient: job.recipient,
+                        currentCount: job.currentCount,
+                        sequenceVariables: job.sequenceVariables,
+                        now: job.nextRunTimestamp,
+                      })}] `
+                    : ''}
+                  {resolveTemplate(job.message, {
+                    recipient: job.recipient,
+                    currentCount: job.currentCount,
+                    sequenceVariables: job.sequenceVariables,
+                    now: job.nextRunTimestamp,
+                  })}
+                </p>
+              )}
           </div>
 
           <p

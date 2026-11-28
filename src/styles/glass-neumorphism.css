@@ -33,6 +33,10 @@
   --tiktok: #00f2fe;
   --tiktok-2: #fe2c55;
   --x: #e7e9ea;
+  --gmail: #ea4335;
+  --gmail-2: #fbbc05;
+  --youtube: #ff0033;
+  --youtube-2: #ff4e45;
 
   /* Default accent (overridden per platform scope) */
   --accent: var(--theme-accent);
@@ -247,6 +251,8 @@
   .platform-facebook { --accent: var(--facebook); --accent-2: var(--facebook); }
   .platform-tiktok { --accent: var(--tiktok); --accent-2: var(--tiktok-2); }
   .platform-x { --accent: var(--x); --accent-2: var(--x); }
+  .platform-gmail { --accent: var(--gmail); --accent-2: #fbbc05; }
+  .platform-youtube { --accent: var(--youtube); --accent-2: #ff4e45; }
 
   /* Signature: a hard-split brand dot (two-tone brands show both colours, no blend) */
   .platform-dot {

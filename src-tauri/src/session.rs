@@ -15,7 +15,6 @@ fn last_recipient_map() -> &'static Mutex<HashMap<String, String>> {
     MAP.get_or_init(|| Mutex::new(HashMap::new()))
 }
 
-#[cfg(desktop)]
 const CHROME_USER_AGENT: &str =
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
 
@@ -27,6 +26,8 @@ fn portal_url(platform: &str) -> Result<(&'static str, &'static str), String> {
         "facebook" => Ok(("Facebook Messenger", "https://www.messenger.com/login/")),
         "tiktok" => Ok(("TikTok", "https://www.tiktok.com/login")),
         "x" => Ok(("X", "https://x.com/i/flow/login")),
+        "gmail" => Ok(("Gmail", "https://mail.google.com")),
+        "youtube" => Ok(("YouTube", "https://www.youtube.com")),
         _ => Err(format!("Unsupported platform: {}", platform)),
     }
 }
@@ -120,7 +121,10 @@ pub async fn check_session_status(app: AppHandle, platform: String) -> Result<bo
                 let s = current_url.as_str().to_lowercase();
                 let on_login_wall = s.contains("/login")
                     || s.contains("/accounts/login")
-                    || s.contains("/i/flow/login");
+                    || s.contains("/i/flow/login")
+                    || s.contains("accounts.google.com")
+                    || s.contains("servicelogin")
+                    || s.contains("/products/gmail");
                 return Ok(!on_login_wall);
             }
             return Ok(true);
@@ -159,11 +163,16 @@ pub async fn dispatch_dom_message(
                     .url()
                     .map(|u| {
                         let s = u.as_str().to_lowercase();
-                        s.contains("/login") || s.contains("/accounts/login") || s.contains("/i/flow/login")
+                        s.contains("/login")
+                            || s.contains("/accounts/login")
+                            || s.contains("/i/flow/login")
+                            || s.contains("accounts.google.com")
+                            || s.contains("servicelogin")
+                            || s.contains("/products/gmail")
                     })
                     .unwrap_or(true);
 
-                if !on_login_wall {
+                if !on_login_wall && platform != "gmail" && platform != "youtube" {
                     if let Ok(map) = last_recipient_map().lock() {
                         if map.get(&platform).map(|r| r == &normalized_recipient).unwrap_or(false) {
                             same_active_chat = true;
@@ -268,4 +277,39 @@ pub async fn open_external_browser(url: String) -> Result<(), String> {
     }
 
     Ok(())
+}
+
+#[tauri::command]
+pub async fn fetch_youtube_feed(url: String) -> Result<String, String> {
+    let parsed = tauri::Url::parse(&url).map_err(|e| e.to_string())?;
+    let host = parsed.host_str().unwrap_or("").to_lowercase();
+    if parsed.scheme() != "https"
+        || !(host == "www.youtube.com" || host == "youtube.com" || host == "m.youtube.com")
+    {
+        return Err("Only https://www.youtube.com URLs are permitted".to_string());
+    }
+
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut cmd = std::process::Command::new("curl");
+        cmd.args([
+            "-sL",
+            "--max-time",
+            "12",
+            "-A",
+            CHROME_USER_AGENT,
+            parsed.as_str(),
+        ]);
+        #[cfg(target_os = "windows")]
+        {
+            use std::os::windows::process::CommandExt;
+            cmd.creation_flags(0x08000000); // CREATE_NO_WINDOW
+        }
+        let out = cmd.output().map_err(|e| e.to_string())?;
+        if !out.status.success() {
+            return Err(format!("YouTube feed request failed: {}", out.status));
+        }
+        Ok::<String, String>(String::from_utf8_lossy(&out.stdout).into_owned())
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }

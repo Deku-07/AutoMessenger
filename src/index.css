@@ -19,6 +19,8 @@
   --color-accent-tiktok: var(--tiktok);
   --color-accent-tiktok-2: var(--tiktok-2);
   --color-accent-x: var(--x);
+  --color-accent-gmail: var(--gmail);
+  --color-accent-youtube: var(--youtube);
   --color-whatsapp: var(--whatsapp);
   --color-instagram: var(--instagram);
   --color-instagram-2: var(--instagram-2);
@@ -26,6 +28,8 @@
   --color-tiktok: var(--tiktok);
   --color-tiktok-2: var(--tiktok-2);
   --color-x: var(--x);
+  --color-gmail: var(--gmail);
+  --color-youtube: var(--youtube);
   --background-image-glass: var(--bg-glass);
   --shadow-neu: var(--shadow-neu);
   --shadow-neu-inset: var(--shadow-neu-inset);

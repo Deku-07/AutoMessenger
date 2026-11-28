@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useSyncExternalStore } from 'react';
 import type { JobStatus } from '../../types';
 import { scheduler } from '../scheduler/SchedulerEngine';
+import { ChannelWatcherStore } from '../watchers/YouTubeRssEngine';
 
 /**
  * High-efficiency centralized 1s clock store.
@@ -41,12 +42,35 @@ export function useNow(enabled = true, _intervalMs = 1000): number {
   return useSyncExternalStore(subscribe, getSnapshot);
 }
 
+export function useChannelWatchers(pollIntervalMs = 65_000) {
+  const watchers = useSyncExternalStore(ChannelWatcherStore.subscribe, ChannelWatcherStore.getAll);
+
+  useEffect(() => {
+    const stopPolling = ChannelWatcherStore.startPolling(pollIntervalMs);
+    return () => {
+      stopPolling();
+    };
+  }, [pollIntervalMs]);
+
+  return {
+    watchers,
+    addWatcher: ChannelWatcherStore.addWatcher,
+    updateWatcher: ChannelWatcherStore.updateWatcher,
+    toggleWatcher: ChannelWatcherStore.toggleWatcher,
+    deleteWatcher: ChannelWatcherStore.deleteWatcher,
+    pollWatcherNow: ChannelWatcherStore.pollSingleWatcher,
+    pollAllWatchersNow: () => ChannelWatcherStore.pollAllDueWatchers(undefined, Date.now(), true),
+  };
+}
+
 export function useScheduler() {
   const jobs = useSyncExternalStore(scheduler.subscribe, scheduler.getJobs);
 
   useEffect(() => {
     const release = scheduler.start();
+    const releaseWatchers = ChannelWatcherStore.startPolling(65_000);
     return () => {
+      releaseWatchers();
       release();
     };
   }, []);

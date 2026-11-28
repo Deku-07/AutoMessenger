@@ -5,28 +5,35 @@ import {
   type IMessengerAdapter,
   type InboundReply,
   type PlatformType,
+  type SendDispatchOptions,
   type SendResult,
 } from '../../types';
 import { VaultStorage } from '../security/VaultStorage.ts';
 import { FacebookLiveAdapter } from './real/FacebookLiveAdapter.ts';
+import { GmailLiveAdapter } from './real/GmailLiveAdapter.ts';
 import { InstagramLiveAdapter } from './real/InstagramLiveAdapter.ts';
 import { drainSimulatedReplies, enqueueSimulatedReply, makeReceipt, sendFailure, sleep } from './real/shared.ts';
 import { TikTokLiveAdapter } from './real/TikTokLiveAdapter.ts';
 import { WhatsAppLiveAdapter } from './real/WhatsAppLiveAdapter.ts';
 import { XLiveAdapter } from './real/XLiveAdapter.ts';
+import { YouTubeLiveAdapter } from './real/YouTubeLiveAdapter.ts';
 import { BrowserBridge, WebSessionStore, buildDeepLinkUrl } from './web/BrowserBridge.ts';
+import { GmailWebAdapter } from './web/GmailWebAdapter.ts';
 import { InstagramWebAdapter } from './web/InstagramWebAdapter.ts';
 import { MessengerWebAdapter } from './web/MessengerWebAdapter.ts';
 import { TikTokWebAdapter } from './web/TikTokWebAdapter.ts';
 import { WhatsAppWebAdapter } from './web/WhatsAppWebAdapter.ts';
 import { XWebAdapter } from './web/XWebAdapter.ts';
+import { YouTubeWebAdapter } from './web/YouTubeWebAdapter.ts';
 
 export {
   FacebookLiveAdapter as FacebookAdapter,
+  GmailLiveAdapter as GmailAdapter,
   InstagramLiveAdapter as InstagramAdapter,
   TikTokLiveAdapter as TikTokAdapter,
   WhatsAppLiveAdapter as WhatsAppAdapter,
   XLiveAdapter as XAdapter,
+  YouTubeLiveAdapter as YouTubeAdapter,
   enqueueSimulatedReply,
 };
 
@@ -145,14 +152,20 @@ export class DeepLinkAdapter implements IMessengerAdapter {
     return drainSimulatedReplies(this.platform, sinceTimestamp);
   }
 
-  async sendMessage(recipient: string, message: string): Promise<SendResult> {
+  async sendMessage(
+    recipient: string,
+    message: string,
+    _accountId?: string,
+    opts?: SendDispatchOptions,
+  ): Promise<SendResult> {
     const check = this.validateRecipient(recipient);
     if (!check.valid) return sendFailure(check.hint ?? 'Invalid recipient');
     return BrowserBridge.dispatchEmbeddedOrFallback({
       platform: this.platform,
       recipient,
+      subject: opts?.subject,
       message,
-      targetUrl: buildDeepLinkUrl(this.platform, recipient, message),
+      targetUrl: buildDeepLinkUrl(this.platform, recipient, message, opts?.subject),
       domScript: '',
       receiptPrefix: 'dl_',
       forceDeepLink: true,
@@ -166,6 +179,8 @@ export const EmbeddedWebAdapterRegistry = {
   facebook: new MessengerWebAdapter(),
   tiktok: new TikTokWebAdapter(),
   x: new XWebAdapter(),
+  gmail: new GmailWebAdapter(),
+  youtube: new YouTubeWebAdapter(),
 } satisfies Record<PlatformType, MockableAdapter>;
 
 export const LiveAdapterRegistry = {
@@ -174,6 +189,8 @@ export const LiveAdapterRegistry = {
   facebook: new FacebookLiveAdapter(),
   tiktok: new TikTokLiveAdapter(),
   x: new XLiveAdapter(),
+  gmail: new GmailLiveAdapter(),
+  youtube: new YouTubeLiveAdapter(),
 } satisfies Record<PlatformType, MockableAdapter>;
 
 export const PLATFORMS = Object.keys(LiveAdapterRegistry) as PlatformType[];
@@ -184,6 +201,8 @@ export const DeepLinkAdapterRegistry: Record<PlatformType, DeepLinkAdapter> = {
   facebook: new DeepLinkAdapter(LiveAdapterRegistry.facebook),
   tiktok: new DeepLinkAdapter(LiveAdapterRegistry.tiktok),
   x: new DeepLinkAdapter(LiveAdapterRegistry.x),
+  gmail: new DeepLinkAdapter(LiveAdapterRegistry.gmail),
+  youtube: new DeepLinkAdapter(LiveAdapterRegistry.youtube),
 };
 
 export const MockAdapterRegistry: Record<PlatformType, MockAdapter> = {
@@ -192,6 +211,8 @@ export const MockAdapterRegistry: Record<PlatformType, MockAdapter> = {
   facebook: new MockAdapter(LiveAdapterRegistry.facebook),
   tiktok: new MockAdapter(LiveAdapterRegistry.tiktok),
   x: new MockAdapter(LiveAdapterRegistry.x),
+  gmail: new MockAdapter(LiveAdapterRegistry.gmail),
+  youtube: new MockAdapter(LiveAdapterRegistry.youtube),
 };
 
 function loadInitialEngineMode(): DispatchEngineMode {
@@ -228,6 +249,8 @@ const rotationCursors: Record<PlatformType, number> = {
   facebook: 0,
   tiktok: 0,
   x: 0,
+  gmail: 0,
+  youtube: 0,
 };
 
 export function pickSenderAccount(

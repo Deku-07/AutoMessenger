@@ -9,7 +9,15 @@ import type {
 } from '../../types';
 
 const VAULT_KEY = 'auto_messenger_vault_v1';
-const PLATFORM_KEYS: PlatformType[] = ['whatsapp', 'instagram', 'facebook', 'tiktok', 'x'];
+const PLATFORM_KEYS: PlatformType[] = [
+  'whatsapp',
+  'instagram',
+  'facebook',
+  'tiktok',
+  'x',
+  'gmail',
+  'youtube',
+];
 
 interface StoredEnvelope {
   encrypted: boolean;
@@ -53,6 +61,16 @@ export function defaultPlatformCredentials<K extends PlatformType>(
       oauthClientId: useEnvDefaults ? (env.VITE_X_CLIENT_ID ?? '') : '',
       oauthClientSecret: useEnvDefaults ? (env.VITE_X_CLIENT_SECRET ?? '') : '',
     },
+    gmail: {
+      authMode: 'GMAIL_API',
+      emailAddress: useEnvDefaults ? (env.VITE_GMAIL_EMAIL ?? '') : '',
+      accessToken: useEnvDefaults ? (env.VITE_GMAIL_ACCESS_TOKEN ?? '') : '',
+    },
+    youtube: {
+      authMode: 'YOUTUBE_API',
+      channelHandle: useEnvDefaults ? (env.VITE_YOUTUBE_HANDLE ?? '') : '',
+      accessToken: useEnvDefaults ? (env.VITE_YOUTUBE_ACCESS_TOKEN ?? '') : '',
+    },
   };
   return defaults[platform];
 }
@@ -78,6 +96,8 @@ export const emptyVault = (): VaultCredentials => ({
   facebook: [makeAccount('facebook', 'Primary account', true, undefined, true)],
   tiktok: [makeAccount('tiktok', 'Primary account', true, undefined, true)],
   x: [makeAccount('x', 'Primary account', true, undefined, true)],
+  gmail: [makeAccount('gmail', 'Primary account', true, undefined, true)],
+  youtube: [makeAccount('youtube', 'Primary account', true, undefined, true)],
 });
 
 function normalizePlatformAccounts<K extends PlatformType>(
@@ -118,6 +138,8 @@ function normalizeVault(raw: unknown): VaultCredentials {
     facebook: normalizePlatformAccounts('facebook', record.facebook, base.facebook),
     tiktok: normalizePlatformAccounts('tiktok', record.tiktok, base.tiktok),
     x: normalizePlatformAccounts('x', record.x, base.x),
+    gmail: normalizePlatformAccounts('gmail', record.gmail, base.gmail),
+    youtube: normalizePlatformAccounts('youtube', record.youtube, base.youtube),
   };
 }
 
@@ -191,6 +213,8 @@ export const defaultProxySettings = (): ProxySettingsMap => {
       fallbackToDirect: true,
     },
     x: item(),
+    gmail: item(),
+    youtube: item(),
   };
 };
 

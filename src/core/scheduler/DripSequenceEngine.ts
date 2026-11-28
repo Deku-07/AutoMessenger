@@ -32,6 +32,7 @@ export interface CompileDripOptions {
   platform: PlatformType;
   recipients: string[];
   accountId?: string;
+  subject?: string;
   initialMessage: string;
   initialTimestamp: number;
   stopOnReply: boolean;
@@ -71,6 +72,12 @@ export function compileDripSequence(opts: CompileDripOptions): JobDraft[] {
 
     const sequenceId = totalSteps > 1 ? crypto.randomUUID() : undefined;
     const chosenAcc = rotate ? accounts[contactIdx % accounts.length]! : fixedAcc!;
+    const cleanSubject = opts.subject?.trim();
+    const resolvedInitialSubject = cleanSubject
+      ? opts.recipients.length > 1
+        ? resolveBulkVariation(cleanSubject, recipient, contactIdx, 7)
+        : cleanSubject
+      : undefined;
 
     // Step 1: Initial message
     drafts.push({
@@ -81,6 +88,7 @@ export function compileDripSequence(opts: CompileDripOptions): JobDraft[] {
       stepIndex: totalSteps > 1 ? 1 : undefined,
       totalSteps: totalSteps > 1 ? totalSteps : undefined,
       recipient,
+      subject: resolvedInitialSubject,
       message:
         opts.recipients.length > 1
           ? resolveBulkVariation(opts.initialMessage, recipient, contactIdx)
@@ -111,6 +119,7 @@ export function compileDripSequence(opts: CompileDripOptions): JobDraft[] {
         stepIndex: fIdx + 2,
         totalSteps,
         recipient,
+        subject: resolvedInitialSubject ? `Re: ${resolvedInitialSubject.replace(/^Re:\s*/i, '')}` : undefined,
         message:
           opts.recipients.length > 1
             ? resolveBulkVariation(step.message, recipient, contactIdx, (fIdx + 1) * 17)

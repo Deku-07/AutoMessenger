@@ -11,11 +11,13 @@ import type { CopilotTone, PlatformType, SequenceVariable } from '../../types';
 
 interface MessageInputProps {
   value: string;
+  subject?: string;
   platform?: PlatformType;
   recipientPreview?: string;
   sequenceVariables?: SequenceVariable[];
   stopOnReply?: boolean;
   onChange: (value: string) => void;
+  onSubjectChange?: (subject: string) => void;
   onStopOnReplyChange?: (enabled: boolean) => void;
   onSubmitShortcut?: () => void;
   maxLength?: number;
@@ -40,18 +42,22 @@ const TONES: [id: CopilotTone, label: string][] = [
 
 export function MessageInput({
   value,
+  subject = '',
   platform,
   recipientPreview = '',
   sequenceVariables,
   stopOnReply = true,
   onChange,
+  onSubjectChange,
   onStopOnReplyChange,
   onSubmitShortcut,
   maxLength = 1000,
 }: MessageInputProps) {
   const { scopeRef, createTimeline, bouncePress } = useGSAPAnimation<HTMLDivElement>();
+  const subjectRef = useRef<HTMLInputElement | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const copilotRef = useRef<HTMLDivElement | null>(null);
+  const activeFieldRef = useRef<'subject' | 'body'>('body');
 
   const [spinCount, setSpinCount] = useState(0);
   const [copilotOpen, setCopilotOpen] = useState(false);
@@ -60,14 +66,31 @@ export function MessageInput({
   const [generating, setGenerating] = useState(false);
   const [lastSource, setLastSource] = useState<string | null>(null);
 
-  const dynamicActive = useMemo(
+  const showSubject = platform === 'gmail' && Boolean(onSubjectChange);
+  const subjectDynamic = useMemo(
+    () => (showSubject && subject ? hasTemplateTokens(subject, sequenceVariables) : false),
+    [showSubject, subject, sequenceVariables],
+  );
+  const bodyDynamic = useMemo(
     () => hasTemplateTokens(value, sequenceVariables),
     [value, sequenceVariables],
   );
+  const dynamicActive = subjectDynamic || bodyDynamic;
   const permutations = useMemo(
-    () => (dynamicActive ? countSpintaxPermutations(value) : 1),
-    [dynamicActive, value],
+    () =>
+      dynamicActive
+        ? countSpintaxPermutations(value) * (showSubject && subject ? countSpintaxPermutations(subject) : 1)
+        : 1,
+    [dynamicActive, value, showSubject, subject],
   );
+  const resolvedSubjectPreview = useMemo(() => {
+    if (!showSubject || !subject.trim()) return '';
+    return resolveTemplate(subject, {
+      recipient: recipientPreview,
+      currentCount: spinCount,
+      sequenceVariables,
+    });
+  }, [showSubject, subject, recipientPreview, spinCount, sequenceVariables]);
   const resolvedPreview = useMemo(() => {
     if (!dynamicActive) return '';
     return resolveTemplate(value, {
@@ -105,6 +128,25 @@ export function MessageInput({
   };
 
   const insertToken = (snippet: string) => {
+    if (showSubject && activeFieldRef.current === 'subject' && onSubjectChange) {
+      const subEl = subjectRef.current;
+      const maxSub = 240;
+      if (!subEl) {
+        onSubjectChange((subject + (subject && !subject.endsWith(' ') ? ' ' : '') + snippet).slice(0, maxSub));
+        return;
+      }
+      const start = subEl.selectionStart ?? subject.length;
+      const end = subEl.selectionEnd ?? subject.length;
+      const next = (subject.slice(0, start) + snippet + subject.slice(end)).slice(0, maxSub);
+      onSubjectChange(next);
+      requestAnimationFrame(() => {
+        subEl.focus();
+        const pos = Math.min(next.length, start + snippet.length);
+        subEl.setSelectionRange(pos, pos);
+      });
+      return;
+    }
+
     const el = textareaRef.current;
     if (!el) {
       onChange((value + (value && !value.endsWith(' ') ? ' ' : '') + snippet).slice(0, maxLength));
@@ -123,9 +165,39 @@ export function MessageInput({
 
   return (
     <div ref={scopeRef} className="space-y-2">
+      {showSubject && (
+        <div className="space-y-1.5">
+          <div className="flex items-center justify-between gap-2">
+            <label htmlFor="subject-input" className="text-xs font-medium text-fg-2">
+              Subject <span className="text-fg-3">(optional)</span>
+            </label>
+            <span className="font-mono text-[11px] text-fg-3">Supports tokens</span>
+          </div>
+          <input
+            ref={subjectRef}
+            id="subject-input"
+            type="text"
+            maxLength={240}
+            value={subject}
+            onFocus={() => {
+              activeFieldRef.current = 'subject';
+            }}
+            onChange={(e) => onSubjectChange?.(e.target.value)}
+            onKeyDown={(e) => {
+              if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+                e.preventDefault();
+                onSubmitShortcut?.();
+              }
+            }}
+            placeholder="Subject line, e.g. Follow-up #{count} for {recipient} ({date})"
+            className="neu-inset shadow-neu-inset h-10 w-full px-3.5 text-sm text-fg outline-none placeholder:text-fg-3"
+          />
+        </div>
+      )}
+
       <div className="flex items-center justify-between gap-2">
         <label htmlFor="message-input" className="text-xs font-medium text-fg-2">
-          Message
+          {showSubject ? 'Email body' : 'Message'}
         </label>
 
         <div className="flex items-center gap-2">
@@ -210,6 +282,9 @@ export function MessageInput({
         rows={4}
         maxLength={maxLength}
         value={value}
+        onFocus={() => {
+          activeFieldRef.current = 'body';
+        }}
         onChange={(e) => onChange(e.target.value)}
         onKeyDown={(e) => {
           if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
@@ -284,7 +359,12 @@ export function MessageInput({
               <span>Spin</span>
             </button>
           </div>
-          <p className="break-words text-xs text-fg">{resolvedPreview}</p>
+          {resolvedSubjectPreview && (
+            <p className="break-words font-mono text-[11px] text-fg-2">
+              Subject: <span className="text-fg">{resolvedSubjectPreview}</span>
+            </p>
+          )}
+          {resolvedPreview && <p className="break-words text-xs text-fg">{resolvedPreview}</p>}
         </div>
       )}
     </div>

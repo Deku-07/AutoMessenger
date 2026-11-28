@@ -4,10 +4,23 @@ export type { SavedRecipient } from '../../types';
 
 export const SAVED_RECIPIENTS_KEY = 'auto_messenger_saved_recipients_v1';
 
-const ALL_PLATFORMS: readonly PlatformType[] = ['whatsapp', 'instagram', 'facebook', 'tiktok', 'x'];
+const ALL_PLATFORMS: readonly PlatformType[] = [
+  'whatsapp',
+  'instagram',
+  'facebook',
+  'tiktok',
+  'x',
+  'gmail',
+  'youtube',
+];
 
-export const normalizeRecipientHandle = (raw: string): string =>
-  raw.trim().toLowerCase().replace(/^@/, '').replace(/[\s().-]/g, '');
+export const normalizeRecipientHandle = (raw: string): string => {
+  const trimmed = raw.trim().toLowerCase();
+  if (trimmed.includes('@') && !trimmed.startsWith('@')) {
+    return trimmed.replace(/\s+/g, '');
+  }
+  return trimmed.replace(/^@/, '').replace(/[\s().-]/g, '');
+};
 
 function cleanPlatformsMap(
   platforms: Partial<Record<PlatformType, string>> | undefined,

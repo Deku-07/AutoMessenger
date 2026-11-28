@@ -8,6 +8,8 @@ export const HOURLY_SAFETY_LIMITS: Record<PlatformType, number> = {
   facebook: 60,
   tiktok: 25,
   x: 40,
+  gmail: 50,
+  youtube: 30,
 };
 
 export interface ThrottleDraft {

@@ -5,6 +5,7 @@ import {
   Globe,
   ListTodo,
   Palette,
+  Radio,
   Send,
   Settings,
   Users,
@@ -26,6 +27,7 @@ import { TimingControls, type TimingValue } from './components/scheduler/TimingC
 import { CredentialsVault } from './components/settings/CredentialsVault';
 import { ThemeCustomizerModal } from './components/settings/ThemeCustomizerModal';
 import { WebSessionManager } from './components/settings/WebSessionManager';
+import { ChannelWatcherHub } from './components/watchers/ChannelWatcherHub';
 import {
   AdapterRegistry,
   getEngineMode,
@@ -40,6 +42,7 @@ import { useScheduler } from './core/hooks/useScheduler';
 import { compileDripSequence } from './core/scheduler/DripSequenceEngine';
 import { buildBulkRecipientDrafts, parseRecipientList } from './core/templates/BatchParser';
 import { ThemeEngine } from './core/theme/ThemeEngine';
+import { ChannelWatcherStore } from './core/watchers/YouTubeRssEngine';
 import {
   ROTATE_ALL_ACCOUNTS,
   type DripStepDraft,
@@ -81,6 +84,8 @@ export default function App() {
   const bridgeToasts = useSyncExternalStore(BrowserBridge.subscribeToasts, BrowserBridge.getToasts);
   const chimeOn = useSyncExternalStore(subscribeChime, isChimeEnabled);
   const activeTheme = useSyncExternalStore(ThemeEngine.subscribe, ThemeEngine.getTheme);
+  const watchers = useSyncExternalStore(ChannelWatcherStore.subscribe, ChannelWatcherStore.getAll);
+  const activeWatchersCount = watchers.filter((w) => w.enabled).length;
   const { scopeRef, bouncePress } = useGSAPAnimation<HTMLElement>();
   const submitBtnRef = useRef<HTMLButtonElement | null>(null);
 
@@ -91,6 +96,7 @@ export default function App() {
   const [recipient, setRecipient] = useState('');
   const [bulkMode, setBulkMode] = useState(false);
   const [staggerRange, setStaggerRange] = useState<BulkStaggerRange>({ minSec: 15, maxSec: 45 });
+  const [subject, setSubject] = useState('');
   const [message, setMessage] = useState('');
   const [sequenceVariables, setSequenceVariables] = useState<SequenceVariable[]>([]);
   const [stopOnReply, setStopOnReply] = useState(true);
@@ -102,6 +108,7 @@ export default function App() {
   const [batchOpen, setBatchOpen] = useState(false);
   const [analyticsOpen, setAnalyticsOpen] = useState(false);
   const [themesOpen, setThemesOpen] = useState(false);
+  const [watchersOpen, setWatchersOpen] = useState(false);
 
   const handleComposeForRecipient = useCallback(
     (targetPlatform: PlatformType, targetRecipient: string) => {
@@ -135,6 +142,7 @@ export default function App() {
     bouncePress(submitBtnRef.current);
     try {
       const hasDrip = followUpSteps.some((s) => s.message.trim().length > 0);
+      const emailSubject = platform === 'gmail' && subject.trim() ? subject.trim() : undefined;
 
       if (hasDrip) {
         const targets = bulkMode ? bulkParsed.valid : [recipient.trim()];
@@ -148,6 +156,7 @@ export default function App() {
           platform,
           recipients: targets,
           accountId: accountId || undefined,
+          subject: emailSubject,
           initialMessage: message,
           initialTimestamp: timing.targetTimestamp,
           stopOnReply,
@@ -160,6 +169,7 @@ export default function App() {
         });
         addBatchJobs(dripDrafts);
         if (bulkMode) setRecipient('');
+        setSubject('');
         setMessage('');
         setFollowUpSteps([]);
         setError(null);
@@ -176,6 +186,7 @@ export default function App() {
         }
         const drafts = buildBulkRecipientDrafts({
           recipients: bulkParsed.valid,
+          subjectTemplate: emailSubject,
           messageTemplate: message,
           platform,
           accountId: accountId || undefined,
@@ -189,6 +200,7 @@ export default function App() {
         });
         addBatchJobs(drafts);
         setRecipient('');
+        setSubject('');
         setMessage('');
         setError(null);
         setMobilePane('queue');
@@ -199,6 +211,7 @@ export default function App() {
         platform,
         accountId: accountId || undefined,
         recipient,
+        subject: emailSubject,
         message,
         mode: timing.mode,
         targetTimestamp: timing.targetTimestamp,
@@ -209,6 +222,7 @@ export default function App() {
         sequenceVariables: sequenceVariables.length > 0 ? sequenceVariables : undefined,
         stopOnReply,
       });
+      setSubject('');
       setMessage('');
       setError(null);
       setMobilePane('queue');
@@ -229,7 +243,7 @@ export default function App() {
         <div className="space-y-0.5">
           <h1 className="text-lg font-medium text-fg sm:text-xl">Auto Messenger</h1>
           <p className="text-xs text-fg-2 sm:text-sm">
-            Multi-account scheduled dispatch across WhatsApp, Instagram, Facebook, TikTok and X
+            Multi-account scheduled dispatch across WhatsApp, Instagram, Facebook, TikTok, X, Gmail and YouTube
           </p>
         </div>
 
@@ -269,6 +283,27 @@ export default function App() {
           >
             <Globe {...iconProps} />
             <span className="hidden sm:inline">Web sessions</span>
+          </button>
+
+          <button
+            type="button"
+            aria-label="Open YouTube channel watchers"
+            title="YouTube video-drop auto-commenter"
+            onClick={(e) => {
+              bouncePress(e.currentTarget);
+              setWatchersOpen(true);
+            }}
+            className={`neu-btn platform-youtube h-9 gap-2 px-3 text-xs ${
+              activeWatchersCount > 0 ? 'neu-btn--active' : ''
+            }`}
+          >
+            <Radio {...iconProps} className={activeWatchersCount > 0 ? 'platform-ink' : ''} />
+            <span className="hidden sm:inline">Watchers</span>
+            {activeWatchersCount > 0 && (
+              <span className="neu-keycap font-mono text-[10px] tabular-nums">
+                {activeWatchersCount}
+              </span>
+            )}
           </button>
 
           <button
@@ -408,6 +443,7 @@ export default function App() {
 
           <MessageInput
             value={message}
+            subject={subject}
             platform={platform}
             recipientPreview={previewRecipient}
             sequenceVariables={sequenceVariables}
@@ -416,13 +452,17 @@ export default function App() {
               setMessage(next);
               if (error) setError(null);
             }}
+            onSubjectChange={(next) => {
+              setSubject(next);
+              if (error) setError(null);
+            }}
             onStopOnReplyChange={setStopOnReply}
             onSubmitShortcut={submitJob}
           />
 
           <SequenceVariableBuilder
             variables={sequenceVariables}
-            messageTemplate={message}
+            messageTemplate={platform === 'gmail' && subject.trim() ? `${subject} — ${message}` : message}
             recipientPreview={previewRecipient}
             onChange={setSequenceVariables}
             onInsertToken={(tok) =>
@@ -599,6 +639,14 @@ export default function App() {
 
       {vaultOpen && <CredentialsVault onClose={() => setVaultOpen(false)} initialPlatform={platform} />}
       {webSessionsOpen && <WebSessionManager onClose={() => setWebSessionsOpen(false)} />}
+      {watchersOpen && (
+        <ChannelWatcherHub
+          jobs={jobs}
+          onRunNow={runJobImmediately}
+          onDeleteJob={deleteJob}
+          onClose={() => setWatchersOpen(false)}
+        />
+      )}
       {themesOpen && <ThemeCustomizerModal onClose={() => setThemesOpen(false)} />}
       {analyticsOpen && (
         <AnalyticsDashboard jobs={jobs} onClose={() => setAnalyticsOpen(false)} />

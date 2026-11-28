@@ -126,6 +126,8 @@ export function CredentialsVault({ onClose, initialPlatform = 'whatsapp' }: Cred
       facebook: all.facebook[0]?.id ?? '',
       tiktok: all.tiktok[0]?.id ?? '',
       x: all.x[0]?.id ?? '',
+      gmail: all.gmail[0]?.id ?? '',
+      youtube: all.youtube[0]?.id ?? '',
     };
   });
   const [passphrase, setPassphrase] = useState('');
@@ -266,6 +268,8 @@ export function CredentialsVault({ onClose, initialPlatform = 'whatsapp' }: Cred
       facebook: unlocked.facebook[0]?.id ?? '',
       tiktok: unlocked.tiktok[0]?.id ?? '',
       x: unlocked.x[0]?.id ?? '',
+      gmail: unlocked.gmail[0]?.id ?? '',
+      youtube: unlocked.youtube[0]?.id ?? '',
     });
   };
 
@@ -310,6 +314,8 @@ export function CredentialsVault({ onClose, initialPlatform = 'whatsapp' }: Cred
   const fbCreds = (activeAccount.credentials as PlatformCredentialsMap['facebook']);
   const ttCreds = (activeAccount.credentials as PlatformCredentialsMap['tiktok']);
   const xCreds = (activeAccount.credentials as PlatformCredentialsMap['x']);
+  const gmCreds = (activeAccount.credentials as PlatformCredentialsMap['gmail']);
+  const ytCreds = (activeAccount.credentials as PlatformCredentialsMap['youtube']);
 
   const activeProxy = proxyDraft[tab];
   const proxyUrlCheck = validateProxyUrl(activeProxy.proxyUrl);
@@ -464,7 +470,7 @@ export function CredentialsVault({ onClose, initialPlatform = 'whatsapp' }: Cred
                 <span className="block text-xs font-medium text-fg-2">
                   Developer API profiles, geo-proxy & backups
                 </span>
-                <div role="tablist" aria-label="Platform credentials" className="grid grid-cols-3 gap-2 sm:grid-cols-5">
+                <div role="tablist" aria-label="Platform credentials" className="grid grid-cols-2 gap-2 sm:grid-cols-4">
                   {PLATFORMS.map((p) => {
                     const active = p === tab;
                     const count = draft[p].length;
@@ -792,6 +798,46 @@ export function CredentialsVault({ onClose, initialPlatform = 'whatsapp' }: Cred
                         onChange={(v) => updateActiveCredentials('x', (c) => ({ ...c, oauthClientSecret: v }))}
                       />
                     </div>
+                  </>
+                )}
+
+                {tab === 'gmail' && (
+                  <>
+                    <VaultField
+                      id="gmail-email"
+                      label="Sender Email Address"
+                      value={gmCreds.emailAddress}
+                      placeholder="you@gmail.com"
+                      onChange={(v) => updateActiveCredentials('gmail', (c) => ({ ...c, emailAddress: v }))}
+                    />
+                    <VaultField
+                      id="gmail-token"
+                      label="Gmail API OAuth 2.0 Access Token"
+                      value={gmCreds.accessToken}
+                      placeholder="ya29.a0AfH6SM..."
+                      secret
+                      onChange={(v) => updateActiveCredentials('gmail', (c) => ({ ...c, accessToken: v }))}
+                    />
+                  </>
+                )}
+
+                {tab === 'youtube' && (
+                  <>
+                    <VaultField
+                      id="yt-handle"
+                      label="YouTube Channel Handle"
+                      value={ytCreds.channelHandle}
+                      placeholder="@yourchannel"
+                      onChange={(v) => updateActiveCredentials('youtube', (c) => ({ ...c, channelHandle: v }))}
+                    />
+                    <VaultField
+                      id="yt-token"
+                      label="YouTube Data API v3 OAuth Token"
+                      value={ytCreds.accessToken}
+                      placeholder="ya29.a0AfH6SM..."
+                      secret
+                      onChange={(v) => updateActiveCredentials('youtube', (c) => ({ ...c, accessToken: v }))}
+                    />
                   </>
                 )}
 

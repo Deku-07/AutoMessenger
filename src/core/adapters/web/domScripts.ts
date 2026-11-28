@@ -4,27 +4,69 @@ export const REPLIED_SENTINEL = '__AUTOMSG_REPLIED__';
 
 export interface DomAutomationSpec {
   platform?: PlatformType;
+  recipient?: string;
+  subject?: string;
+  composeButtonSelectors?: string[];
+  toSelectors?: string[];
+  subjectSelectors?: string[];
   composerSelectors: string[];
   sendButtonSelectors: string[];
   deliveryConfirmSelectors?: string[];
   preComposerClickText?: string;
+  ctrlEnterToSend?: boolean;
+  scrollBeforeLocateY?: number;
+  pauseMediaBeforeSend?: boolean;
   message: string;
-  skipTextInjection?: boolean; // e.g. WhatsApp Web pre-populates via ?text= URL param
+  skipTextInjection?: boolean; // e.g. WhatsApp Web / Gmail pre-populates via URL params
   checkReplyBeforeSend?: boolean;
   jobCreatedAt?: number;
   hasSentPriorRun?: boolean;
 }
 
 /**
- * Inspects a live conversation Document (WhatsApp Web, Instagram Direct, Messenger)
- * to check if the latest message bubble in the thread is an incoming reply from the recipient.
+ * Inspects a live conversation Document (WhatsApp Web, Instagram Direct, Messenger, Gmail)
+ * to check if the latest message in the thread is an incoming reply from the recipient.
  */
 export function detectInboundReplyInDocument(doc: Document, spec: DomAutomationSpec): boolean {
   if (!spec.checkReplyBeforeSend) return false;
   const queryAll = typeof doc.querySelectorAll === 'function' ? doc.querySelectorAll.bind(doc) : null;
   if (!queryAll) return false;
 
-  // 1. WhatsApp Web: inspect conversation region message bubbles (`message-in` vs `message-out` / `data-id`)
+  // 1. Gmail Thread View: inspect conversation thread items (`div[role="listitem"]`, `[data-message-id]`)
+  const gmailItems = Array.from(
+    queryAll('div[role="listitem"], div[data-message-id], div[data-legacy-message-id]'),
+  );
+  if (gmailItems.length > 0) {
+    const lastItem = gmailItems[gmailItems.length - 1]!;
+    const dataIncoming =
+      typeof lastItem.getAttribute === 'function' ? lastItem.getAttribute('data-incoming') : null;
+    if (dataIncoming === 'true') return true;
+    const dataOutgoing =
+      typeof lastItem.getAttribute === 'function' ? lastItem.getAttribute('data-outgoing') : null;
+    if (dataOutgoing === 'true') return false;
+
+    const senderEl =
+      typeof lastItem.querySelector === 'function'
+        ? lastItem.querySelector('span[email], [email], [data-hovercard-id]')
+        : null;
+    const senderEmail = (
+      senderEl?.getAttribute?.('email') ||
+      senderEl?.getAttribute?.('data-hovercard-id') ||
+      ''
+    )
+      .trim()
+      .toLowerCase();
+
+    if (spec.recipient) {
+      return Boolean(senderEmail && senderEmail === spec.recipient.trim().toLowerCase());
+    }
+    if (senderEmail && (spec.hasSentPriorRun || !spec.jobCreatedAt)) {
+      return true;
+    }
+    return false;
+  }
+
+  // 2. WhatsApp Web: inspect conversation region message bubbles (`message-in` vs `message-out` / `data-id`)
   const waRows = Array.from(
     queryAll('div[role="region"] div[data-id], #main div[data-id], .message-in, .message-out'),
   );
@@ -86,17 +128,43 @@ export function executeDomDispatchOnDocument(
   spec: DomAutomationSpec,
 ): {
   dispatched: boolean;
-  method: 'button' | 'enter' | 'missing' | 'replied';
+  method: 'button' | 'enter' | 'ctrl_enter' | 'missing' | 'replied';
   status?: 'SENT' | 'REPLIED' | 'MISSING';
 } {
   if (detectInboundReplyInDocument(doc, spec)) {
     return { dispatched: false, method: 'replied', status: 'REPLIED' };
   }
 
-  const findFirst = (selectors: string[]): HTMLElement | null => {
+  const queryOne = (sel: string): HTMLElement | null => {
+    const containsMatch = /^(.*):contains\(["']([^"']+)["']\)$/.exec(sel);
+    if (containsMatch) {
+      const baseSel = containsMatch[1]?.trim() || 'div[role="button"], button';
+      const needle = containsMatch[2]!;
+      try {
+        if (typeof doc.querySelectorAll === 'function') {
+          const nodes = Array.from(doc.querySelectorAll<HTMLElement>(baseSel));
+          const hit = nodes.find((n) => (n.textContent ?? '').includes(needle));
+          if (hit) return hit;
+        }
+      } catch {
+        /* fall through to direct lookup */
+      }
+    }
+    try {
+      return doc.querySelector<HTMLElement>(sel);
+    } catch {
+      return null;
+    }
+  };
+
+  const findFirst = (selectors: string[], preferInnerButton = false): HTMLElement | null => {
     for (const sel of selectors) {
-      const el = doc.querySelector<HTMLElement>(sel);
+      const el = queryOne(sel);
       if (el) {
+        if (preferInnerButton && typeof el.querySelector === 'function') {
+          const innerBtn = el.querySelector<HTMLElement>('button, tp-yt-paper-button');
+          if (innerBtn) return innerBtn;
+        }
         const btn = typeof el.closest === 'function' ? (el.closest('button') || el) : el;
         return btn as HTMLElement;
       }
@@ -109,19 +177,55 @@ export function executeDomDispatchOnDocument(
       ? new MouseEvent(type, { bubbles: true })
       : new Event(type, { bubbles: true });
 
-  const makeEnterKeyEv = () =>
+  const makeEnterKeyEv = (withCtrlMeta = false) =>
     typeof KeyboardEvent === 'function'
-      ? new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', keyCode: 13, bubbles: true })
+      ? new KeyboardEvent('keydown', {
+          key: 'Enter',
+          code: 'Enter',
+          keyCode: 13,
+          ctrlKey: withCtrlMeta,
+          metaKey: withCtrlMeta,
+          bubbles: true,
+        })
       : Object.assign(new Event('keydown', { bubbles: true }), {
           key: 'Enter',
           code: 'Enter',
           keyCode: 13,
+          ctrlKey: withCtrlMeta,
+          metaKey: withCtrlMeta,
         });
 
-  const composer = findFirst(spec.composerSelectors);
+  let composer = findFirst(spec.composerSelectors);
+  if (!composer && spec.composeButtonSelectors?.length) {
+    const composeBtn = findFirst(spec.composeButtonSelectors);
+    if (composeBtn) {
+      composeBtn.dispatchEvent(makeMouseEv('click'));
+      composer = findFirst(spec.composerSelectors);
+    }
+  }
+
+  const fillInputField = (selectors: string[] | undefined, val: string | undefined) => {
+    if (!selectors?.length || !val) return;
+    const field = findFirst(selectors) as (HTMLElement & { value?: string }) | null;
+    if (!field) return;
+    if (typeof field.value === 'string') {
+      if (!field.value.trim()) {
+        field.value = val;
+        field.dispatchEvent(new Event('input', { bubbles: true }));
+        field.dispatchEvent(new Event('change', { bubbles: true }));
+      }
+    } else if (!(field.textContent ?? '').trim()) {
+      field.textContent = val;
+      field.dispatchEvent(new Event('input', { bubbles: true }));
+    }
+  };
+
+  fillInputField(spec.toSelectors, spec.recipient);
+  fillInputField(spec.subjectSelectors, spec.subject);
+
   const existingText = composer ? (composer.textContent ?? '').trim() : '';
 
-  if (composer && !spec.skipTextInjection) {
+  if (composer && (!spec.skipTextInjection || existingText.length === 0)) {
     composer.focus();
     const docWithExec = doc as Document & {
       execCommand?: (commandId: string, showUI?: boolean, value?: string) => boolean;
@@ -148,7 +252,7 @@ export function executeDomDispatchOnDocument(
     composer.focus();
   }
 
-  const sendBtn = findFirst(spec.sendButtonSelectors);
+  const sendBtn = findFirst(spec.sendButtonSelectors, true);
   if (sendBtn) {
     sendBtn.dispatchEvent(makeMouseEv('mousedown'));
     sendBtn.dispatchEvent(makeMouseEv('mouseup'));
@@ -157,8 +261,9 @@ export function executeDomDispatchOnDocument(
   }
 
   if (composer) {
-    composer.dispatchEvent(makeEnterKeyEv());
-    return { dispatched: true, method: 'enter' };
+    const useCtrlEnter = Boolean(spec.ctrlEnterToSend);
+    composer.dispatchEvent(makeEnterKeyEv(useCtrlEnter));
+    return { dispatched: true, method: useCtrlEnter ? 'ctrl_enter' : 'enter' };
   }
 
   return { dispatched: false, method: 'missing' };
@@ -170,10 +275,38 @@ export function buildWebviewDomScript(spec: DomAutomationSpec): string {
   return `(async () => {
     const spec = ${payload};
     const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-    const find = (list) => {
+    const queryOne = (s) => {
+      const cm = /^(.*):contains\\(["']([^"']+)["']\\)$/.exec(s);
+      if (cm) {
+        const base = (cm[1] || '').trim() || 'div[role="button"], button';
+        const needle = cm[2];
+        try {
+          for (const n of document.querySelectorAll(base)) {
+            if ((n.textContent || '').includes(needle)) return n;
+          }
+        } catch {
+          for (const n of document.querySelectorAll('div[role="button"], button')) {
+            if ((n.textContent || '').includes(needle)) return n;
+          }
+        }
+        return null;
+      }
+      try {
+        return document.querySelector(s);
+      } catch {
+        return null;
+      }
+    };
+
+    const find = (list, preferInnerBtn = false) => {
+      if (!Array.isArray(list)) return null;
       for (const s of list) {
-        const el = document.querySelector(s);
+        const el = queryOne(s);
         if (el) {
+          if (preferInnerBtn && el.querySelector) {
+            const inner = el.querySelector('button, tp-yt-paper-button');
+            if (inner) return inner;
+          }
           const btn = el.closest('button') || el;
           return btn;
         }
@@ -183,6 +316,20 @@ export function buildWebviewDomScript(spec: DomAutomationSpec): string {
 
     const hasIncomingReply = () => {
       if (!spec.checkReplyBeforeSend) return false;
+      const gmailItems = Array.from(document.querySelectorAll('div[role="listitem"], div[data-message-id], div[data-legacy-message-id]'));
+      if (gmailItems.length > 0) {
+        const lastItem = gmailItems[gmailItems.length - 1];
+        if (lastItem.getAttribute('data-incoming') === 'true') return true;
+        if (lastItem.getAttribute('data-outgoing') === 'true') return false;
+        const senderEl = lastItem.querySelector('span[email], [email], [data-hovercard-id]');
+        const senderEmail = (senderEl ? (senderEl.getAttribute('email') || senderEl.getAttribute('data-hovercard-id') || '') : '').trim().toLowerCase();
+        if (spec.recipient) {
+          return Boolean(senderEmail && senderEmail === spec.recipient.trim().toLowerCase());
+        }
+        if (senderEmail && spec.hasSentPriorRun) return true;
+        return false;
+      }
+
       const waRows = Array.from(document.querySelectorAll('div[role="region"] div[data-id], #main div[data-id], #main .message-in, #main .message-out'));
       if (waRows.length > 0) {
         const last = waRows[waRows.length - 1];
@@ -215,12 +362,34 @@ export function buildWebviewDomScript(spec: DomAutomationSpec): string {
       return false;
     };
 
+    if (spec.pauseMediaBeforeSend) {
+      const vid = document.querySelector('video');
+      if (vid && typeof vid.pause === 'function') {
+        try { vid.pause(); } catch {}
+      }
+    }
+
     let composer = null;
     let sendBtn = null;
     let clickedPre = false;
     for (let attempt = 0; attempt < 60; attempt++) {
+      if (spec.pauseMediaBeforeSend && attempt < 6) {
+        const vid = document.querySelector('video');
+        if (vid && !vid.paused && typeof vid.pause === 'function') {
+          try { vid.pause(); } catch {}
+        }
+      }
+      if (spec.scrollBeforeLocateY && !composer && attempt % 3 === 0) {
+        try {
+          window.scrollTo(0, spec.scrollBeforeLocateY);
+          const commentsRoot = document.querySelector('#comments');
+          if (commentsRoot && commentsRoot.scrollIntoView) {
+            commentsRoot.scrollIntoView({ block: 'center' });
+          }
+        } catch {}
+      }
       composer = find(spec.composerSelectors);
-      sendBtn = find(spec.sendButtonSelectors);
+      sendBtn = find(spec.sendButtonSelectors, true);
       if (spec.skipTextInjection) {
         const currentText = composer ? (composer.textContent || '').trim() : '';
         if (sendBtn || (composer && currentText.length > 0)) break;
@@ -228,13 +397,19 @@ export function buildWebviewDomScript(spec: DomAutomationSpec): string {
       } else if (composer) {
         break;
       }
-      if (!composer && !clickedPre && spec.preComposerClickText && attempt >= 4) {
-        const candidates = document.querySelectorAll('div[role="button"], button');
-        for (const c of candidates) {
-          if ((c.textContent || '').trim() === spec.preComposerClickText) {
-            c.click();
-            clickedPre = true;
-            break;
+      if (!composer && !clickedPre && (attempt >= 2 || spec.platform === 'youtube')) {
+        const composeBtn = find(spec.composeButtonSelectors || []);
+        if (composeBtn) {
+          composeBtn.click();
+          clickedPre = true;
+        } else if (spec.preComposerClickText && attempt >= 4) {
+          const candidates = document.querySelectorAll('div[role="button"], button');
+          for (const c of candidates) {
+            if ((c.textContent || '').trim() === spec.preComposerClickText) {
+              c.click();
+              clickedPre = true;
+              break;
+            }
           }
         }
       }
@@ -253,10 +428,29 @@ export function buildWebviewDomScript(spec: DomAutomationSpec): string {
       return { status: 'REPLIED' };
     }
 
+    const fillField = (selectors, val) => {
+      if (!selectors || !val) return;
+      const f = find(selectors);
+      if (!f) return;
+      if (typeof f.value === 'string') {
+        if (!f.value.trim()) {
+          f.value = val;
+          f.dispatchEvent(new Event('input', { bubbles: true }));
+          f.dispatchEvent(new Event('change', { bubbles: true }));
+        }
+      } else if (!(f.textContent || '').trim()) {
+        f.focus();
+        document.execCommand('selectAll', false);
+        document.execCommand('insertText', false, val);
+      }
+    };
+    fillField(spec.toSelectors, spec.recipient);
+    fillField(spec.subjectSelectors, spec.subject);
+
     if (composer) {
       const prefilled = (composer.textContent || '').trim();
       if (spec.skipTextInjection) {
-        if (!prefilled && !sendBtn) {
+        if (!prefilled) {
           composer.focus();
           document.execCommand('selectAll', false);
           document.execCommand('insertText', false, spec.message);
@@ -268,14 +462,14 @@ export function buildWebviewDomScript(spec: DomAutomationSpec): string {
         document.execCommand('insertText', false, spec.message);
         await sleep(250);
       }
-      sendBtn = find(spec.sendButtonSelectors);
+      sendBtn = find(spec.sendButtonSelectors, true);
     }
 
     if (sendBtn) {
       sendBtn.focus();
       sendBtn.click();
       await sleep(80);
-      if (composer && (composer.textContent || '').trim().length > 0) {
+      if (composer && (composer.textContent || '').trim().length > 0 && spec.platform !== 'gmail') {
         composer.focus();
         document.execCommand('selectAll', false);
         document.execCommand('delete', false);
@@ -284,15 +478,16 @@ export function buildWebviewDomScript(spec: DomAutomationSpec): string {
       return 'sent_via_button';
     }
     if (composer) {
-      composer.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', keyCode: 13, bubbles: true }));
+      const useCtrlMeta = Boolean(spec.ctrlEnterToSend);
+      composer.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', keyCode: 13, ctrlKey: useCtrlMeta, metaKey: useCtrlMeta, bubbles: true }));
       await sleep(80);
-      if ((composer.textContent || '').trim().length > 0) {
+      if ((composer.textContent || '').trim().length > 0 && spec.platform !== 'gmail') {
         composer.focus();
         document.execCommand('selectAll', false);
         document.execCommand('delete', false);
         composer.textContent = '';
       }
-      return 'sent_via_enter';
+      return useCtrlMeta ? 'sent_via_ctrl_enter' : 'sent_via_enter';
     }
     throw new Error('Composer element not found — confirm WebView session is logged in');
   })();`;

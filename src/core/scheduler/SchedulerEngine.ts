@@ -25,8 +25,13 @@ export const STOP_ON_CHAT_REPLY_DETAIL = 'Sequence auto-stopped: recipient repli
 const LOG_CAP = 100;
 const REPLY_POLL_EVERY_TICKS = 15;
 
-export const canonicalRecipient = (raw: string): string =>
-  raw.trim().toLowerCase().replace(/^@/, '').replace(/[\s().-]/g, '');
+export const canonicalRecipient = (raw: string): string => {
+  const trimmed = raw.trim().toLowerCase();
+  if (trimmed.includes('@') && !trimmed.startsWith('@')) {
+    return trimmed.replace(/\s+/g, '');
+  }
+  return trimmed.replace(/^@/, '').replace(/[\s().-]/g, '');
+};
 
 /**
  * Clamps a candidate epoch timestamp so it falls inside `[startHour:00, endHour:00]` local time.
@@ -170,7 +175,7 @@ export class SchedulerEngine {
   private pollingReplies = false;
 
   constructor() {
-    if (typeof window !== 'undefined') {
+    if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
       window.addEventListener('tray://pause-all', () => this.pauseAll());
       window.addEventListener('api://schedule-job', ((ev: CustomEvent<JobDraft>) => {
         if (ev.detail) {
@@ -426,7 +431,9 @@ export class SchedulerEngine {
   add = (draft: JobDraft) => {
     const error = validate(draft);
     if (error) throw new Error(error);
-    RecipientDirectory.autoCapture(draft.platform, draft.recipient);
+    if (!draft.watcherId) {
+      RecipientDirectory.autoCapture(draft.platform, draft.recipient);
+    }
     const accMeta = resolveDraftAccountMeta(draft);
     const baseJob = createJob({
       ...draft,
@@ -451,7 +458,9 @@ export class SchedulerEngine {
     for (const draft of drafts) {
       const error = validate(draft);
       if (error) throw new Error(error);
+      if (!draft.watcherId) {
       RecipientDirectory.autoCapture(draft.platform, draft.recipient);
+    }
       const accMeta = resolveDraftAccountMeta(draft);
       const baseJob = createJob(
         {
@@ -676,16 +685,26 @@ export class SchedulerEngine {
     this.patch(id, () => ({ status: 'RUNNING' }));
 
     const sender = pickSenderAccount(job.platform, job.accountId);
+    const nowTs = Date.now();
     const resolvedBody = resolveTemplate(job.message, {
       recipient: job.recipient,
       currentCount: job.currentCount,
       sequenceVariables: job.sequenceVariables,
-      now: Date.now(),
+      now: nowTs,
     });
+    const resolvedSubject = job.subject?.trim()
+      ? resolveTemplate(job.subject, {
+          recipient: job.recipient,
+          currentCount: job.currentCount,
+          sequenceVariables: job.sequenceVariables,
+          now: nowTs,
+        })
+      : undefined;
 
     let res: SendResult;
     try {
       res = await AdapterRegistry[job.platform].sendMessage(job.recipient, resolvedBody, sender.id, {
+        subject: resolvedSubject,
         checkReplyBeforeSend: Boolean(job.stopOnReply),
         jobCreatedAt: job.createdAt,
         hasSentPriorRun: job.currentCount > 0 || (job.stepIndex ?? 1) > 1,
@@ -779,10 +798,17 @@ export class SchedulerEngine {
 
     if (res.success) playDeliveryChime();
     if (status === 'COMPLETED') {
-      notifySystem(
-        'Job completed',
-        `${AdapterRegistry[cur.platform].displayName} (${sender.label}) delivered ${currentCount}× to ${cur.recipient}`,
-      );
+      if (cur.watcherId) {
+        notifySystem(
+          'YouTube auto-comment posted',
+          `Commented on "${cur.videoTitle ?? cur.recipient}" via ${sender.label}`,
+        );
+      } else {
+        notifySystem(
+          'Job completed',
+          `${AdapterRegistry[cur.platform].displayName} (${sender.label}) delivered ${currentCount}× to ${cur.recipient}`,
+        );
+      }
     } else if (status === 'FAILED') {
       notifySystem(
         'Delivery failed',

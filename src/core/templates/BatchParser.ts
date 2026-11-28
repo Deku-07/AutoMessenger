@@ -56,7 +56,10 @@ export function splitCsvLine(line: string): string[] {
 function isHeaderRow(cols: string[]): boolean {
   const first = (cols[0] ?? '').toLowerCase().replace(/[^a-z_]/g, '');
   const second = (cols[1] ?? '').toLowerCase().replace(/[^a-z_]/g, '');
-  return (first === 'recipient' || first === 'phone' || first === 'handle') && second.includes('message');
+  return (
+    (first === 'recipient' || first === 'phone' || first === 'handle' || first === 'email') &&
+    second.includes('message')
+  );
 }
 
 /**
@@ -68,7 +71,7 @@ export function parseRecipientList(raw: string, platform: PlatformType): ParsedR
   const tokens = raw
     .split(/[\r\n,;]+/)
     .map((s) => s.trim().replace(/^["']|["']$/g, ''))
-    .filter((s) => s.length > 0 && !/^(recipient|phone|handle)$/i.test(s));
+    .filter((s) => s.length > 0 && !/^(recipient|phone|handle|email)$/i.test(s));
 
   const valid: string[] = [];
   const invalid: { raw: string; hint: string }[] = [];
@@ -94,6 +97,7 @@ export function parseRecipientList(raw: string, platform: PlatformType): ParsedR
  */
 export function buildBulkRecipientDrafts(opts: {
   recipients: string[];
+  subjectTemplate?: string;
   messageTemplate: string;
   platform: PlatformType;
   accountId?: string;
@@ -112,6 +116,7 @@ export function buildBulkRecipientDrafts(opts: {
   const accounts = VaultStorage.getAccounts(opts.platform);
   const rotate = opts.accountId === ROTATE_ALL_ACCOUNTS && accounts.length > 0;
   const fixedAcc = !rotate ? VaultStorage.resolveAccount(opts.platform, opts.accountId) : null;
+  const cleanSub = opts.subjectTemplate?.trim();
 
   let cursor = opts.baseTimestamp;
   return opts.recipients.map((recipient, idx) => {
@@ -125,6 +130,7 @@ export function buildBulkRecipientDrafts(opts: {
       accountId: chosenAcc.id,
       accountLabel: chosenAcc.label,
       recipient,
+      subject: cleanSub ? resolveBulkVariation(cleanSub, recipient, idx, 7) : undefined,
       message: resolveBulkVariation(opts.messageTemplate, recipient, idx),
       mode: 'SPECIFIC_TIME' as const,
       targetTimestamp: cursor,

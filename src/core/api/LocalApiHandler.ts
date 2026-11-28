@@ -121,6 +121,7 @@ export function handleLocalApiRequest(req: LocalApiRequest, ctx: LocalApiContext
       const created = ctx.scheduleJob({
         platform,
         recipient,
+        subject: typeof payload.subject === 'string' && payload.subject.trim() ? payload.subject.trim() : undefined,
         message,
         mode,
         targetTimestamp,

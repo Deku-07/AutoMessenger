@@ -10,6 +10,8 @@ export const PLATFORM_WEB_PORTALS: Record<PlatformType, string> = {
   facebook: 'https://www.messenger.com/login/',
   tiktok: 'https://www.tiktok.com/login',
   x: 'https://x.com/i/flow/login',
+  gmail: 'https://mail.google.com',
+  youtube: 'https://www.youtube.com',
 };
 
 export interface BridgeToast {
@@ -54,6 +56,8 @@ const defaultSessions = (): Record<PlatformType, WebSessionRecord> => ({
   facebook: { connected: false, handle: 'Messenger Web' },
   tiktok: { connected: false, handle: 'TikTok Messages' },
   x: { connected: false, handle: 'X Messages' },
+  gmail: { connected: false, handle: 'Gmail Web' },
+  youtube: { connected: false, handle: 'YouTube Web' },
 });
 
 function loadSessions(): Record<PlatformType, WebSessionRecord> {
@@ -81,7 +85,12 @@ function persistSessions() {
 }
 
 /** Builds official click-to-chat / web deep-link URLs for zero-API browser fallback. */
-export function buildDeepLinkUrl(platform: PlatformType, recipient: string, message: string): string {
+export function buildDeepLinkUrl(
+  platform: PlatformType,
+  recipient: string,
+  message: string,
+  subject?: string,
+): string {
   const clean = recipient.trim();
   const encodedText = encodeURIComponent(message);
 
@@ -111,6 +120,13 @@ export function buildDeepLinkUrl(platform: PlatformType, recipient: string, mess
     case 'tiktok': {
       const handle = clean.replace(/^@/, '');
       return `https://www.tiktok.com/@${encodeURIComponent(handle)}`;
+    }
+    case 'gmail': {
+      return `https://mail.google.com/mail/u/0/?view=cm&fs=1&to=${encodeURIComponent(clean)}&su=${encodeURIComponent(subject ?? '')}&body=${encodedText}`;
+    }
+    case 'youtube': {
+      if (/^https?:\/\//i.test(clean)) return clean;
+      return `https://www.youtube.com/watch?v=${encodeURIComponent(clean)}`;
     }
   }
 }
@@ -229,6 +245,7 @@ export const BrowserBridge = {
   async dispatchEmbeddedOrFallback(opts: {
     platform: PlatformType;
     recipient: string;
+    subject?: string;
     message: string;
     targetUrl: string;
     domScript: string;
@@ -268,7 +285,7 @@ export const BrowserBridge = {
     }
 
     // PWA / Pure Web Browser Fallback: Clipboard + Deep-Link helper
-    const deepLinkUrl = buildDeepLinkUrl(opts.platform, opts.recipient, opts.message);
+    const deepLinkUrl = buildDeepLinkUrl(opts.platform, opts.recipient, opts.message, opts.subject);
     let copied = false;
 
     if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {

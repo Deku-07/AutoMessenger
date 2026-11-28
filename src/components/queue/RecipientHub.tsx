@@ -70,6 +70,8 @@ function emptyPlatformRecord(
     facebook: seed?.facebook ?? '',
     tiktok: seed?.tiktok ?? '',
     x: seed?.x ?? '',
+    gmail: seed?.gmail ?? '',
+    youtube: seed?.youtube ?? '',
   };
 }
 
@@ -447,6 +449,14 @@ export const RecipientHub = memo(function RecipientHub({
                     </span>
                     <div className="space-y-2">
                       {card.upcomingJobs.map((job) => {
+                        const nextSubjectResolved = job.subject
+                          ? resolveTemplate(job.subject, {
+                              recipient: card.name || job.recipient,
+                              currentCount: job.currentCount,
+                              sequenceVariables: job.sequenceVariables,
+                              now: job.nextRunTimestamp,
+                            })
+                          : '';
                         const nextResolved = resolveTemplate(job.message, {
                           recipient: card.name || job.recipient,
                           currentCount: job.currentCount,
@@ -498,6 +508,11 @@ export const RecipientHub = memo(function RecipientHub({
                                   <span className="text-accent-tiktok-2">· {job.status}</span>
                                 )}
                               </div>
+                              {nextSubjectResolved && (
+                                <p className="break-words font-mono text-[11px] text-fg-2">
+                                  Subject: <span className="text-fg">{nextSubjectResolved}</span>
+                                </p>
+                              )}
                               <p className="break-words text-xs text-fg">{nextResolved}</p>
                             </div>
 
@@ -626,7 +641,7 @@ export const RecipientHub = memo(function RecipientHub({
                   {modalDraft.id ? 'Edit contact handles' : 'Add multi-app contact'}
                 </h3>
                 <p className="text-xs text-fg-2">
-                  Link one person across WhatsApp, Instagram, Messenger, TikTok, and X
+                  Link one person across WhatsApp, Instagram, Messenger, TikTok, X, and Gmail
                 </p>
               </div>
               <button

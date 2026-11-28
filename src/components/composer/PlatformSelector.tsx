@@ -1,4 +1,4 @@
-import { ExternalLink, Globe, LogIn, RefreshCw, Users } from 'lucide-react';
+import { ExternalLink, Globe, LogIn, Mail, RefreshCw, Users, Video } from 'lucide-react';
 import { useSyncExternalStore } from 'react';
 import {
   AdapterRegistry,
@@ -82,7 +82,7 @@ export function PlatformSelector({
           </span>
         </div>
 
-        <div role="radiogroup" aria-label="Target platform" className="grid grid-cols-2 gap-2 sm:grid-cols-5">
+        <div role="radiogroup" aria-label="Target platform" className="grid grid-cols-2 gap-2 sm:grid-cols-3">
           {PLATFORMS.map((p) => {
             const adapter = AdapterRegistry[p];
             const active = p === value;
@@ -101,6 +101,8 @@ export function PlatformSelector({
                 }`}
               >
                 <span className="platform-dot" />
+                {p === 'gmail' && <Mail size={14} strokeWidth={1.5} className="shrink-0 text-fg-2" />}
+                {p === 'youtube' && <Video size={14} strokeWidth={1.5} className="shrink-0 text-fg-2" />}
                 <span className="truncate text-xs font-medium">{adapter.displayName}</span>
               </button>
             );

@@ -161,6 +161,8 @@ export const BackupManager = {
         facebook: mergeList(currentVault.facebook, bundle.vault.facebook),
         tiktok: mergeList(currentVault.tiktok, bundle.vault.tiktok),
         x: mergeList(currentVault.x, bundle.vault.x),
+        gmail: mergeList(currentVault.gmail, bundle.vault.gmail),
+        youtube: mergeList(currentVault.youtube, bundle.vault.youtube),
       });
 
       const currentJobs = scheduler.getJobs();
@@ -181,7 +183,9 @@ export const BackupManager = {
       finalVault.instagram.length +
       finalVault.facebook.length +
       finalVault.tiktok.length +
-      finalVault.x.length;
+      finalVault.x.length +
+      finalVault.gmail.length +
+      finalVault.youtube.length;
 
     return { jobsCount: scheduler.getJobs().length, accountsCount };
   },

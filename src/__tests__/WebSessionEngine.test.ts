@@ -287,6 +287,8 @@ describe('Stage 9: Zero-API Embedded Browser Sessions, DOM Automation & Web Brid
       facebook: 'https://www.messenger.com/login/',
       tiktok: 'https://www.tiktok.com/login',
       x: 'https://x.com/i/flow/login',
+      gmail: 'https://mail.google.com',
+      youtube: 'https://www.youtube.com',
     });
 
     const root = process.cwd();

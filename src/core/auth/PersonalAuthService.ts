@@ -43,6 +43,10 @@ export function buildPersonalOAuthUrl(opts: {
       return `https://www.facebook.com/v21.0/dialog/oauth?client_id=${client}&redirect_uri=${redirect}&response_type=token&scope=${encodeURIComponent('public_profile,pages_messaging,pages_show_list')}&state=${state}`;
     case 'tiktok':
       return `https://www.tiktok.com/v2/auth/authorize/?client_key=${client}&response_type=code&scope=${encodeURIComponent('user.info.basic,im.chat')}&redirect_uri=${redirect}&state=${state}&code_challenge=${challenge}&code_challenge_method=S256`;
+    case 'gmail':
+      return `https://accounts.google.com/o/oauth2/v2/auth?client_id=${client}&redirect_uri=${redirect}&response_type=code&scope=${encodeURIComponent('https://www.googleapis.com/auth/gmail.send https://www.googleapis.com/auth/gmail.readonly')}&access_type=offline&state=${state}&code_challenge=${challenge}&code_challenge_method=S256`;
+    case 'youtube':
+      return `https://accounts.google.com/o/oauth2/v2/auth?client_id=${client}&redirect_uri=${redirect}&response_type=code&scope=${encodeURIComponent('https://www.googleapis.com/auth/youtube.force-ssl')}&access_type=offline&state=${state}&code_challenge=${challenge}&code_challenge_method=S256`;
   }
 }
 

@@ -105,7 +105,7 @@ describe('Stage 5: Stop-on-Reply, Analytics & Encrypted .automsg Backup', () => 
     expect(snap.totalDispatches).toBe(1);
     expect(snap.deliverySuccessRate).toBe(100);
     expect(snap.responseRate).toBe(100);
-    expect(snap.activeAccounts).toBe(6); // 5 defaults + 1 added WA profile
+    expect(snap.activeAccounts).toBe(8); // 7 defaults + 1 added WA profile
     expect(snap.hourlyHistogram).toHaveLength(24);
     expect(snap.healthTier).toBe('Safe');
   });

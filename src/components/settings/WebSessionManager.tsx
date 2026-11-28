@@ -30,6 +30,8 @@ const PLATFORM_LABELS: Record<PlatformType, string> = {
   facebook: 'Facebook Messenger',
   tiktok: 'TikTok Messages',
   x: 'X Messages',
+  gmail: 'Gmail',
+  youtube: 'YouTube',
 };
 
 const QUICK_TEST_TARGETS: Record<PlatformType, string> = {
@@ -38,6 +40,8 @@ const QUICK_TEST_TARGETS: Record<PlatformType, string> = {
   facebook: 'messenger.test',
   tiktok: '@creator_test',
   x: '@handle_test',
+  gmail: 'contact@example.com',
+  youtube: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ',
 };
 
 export function WebSessionManager({ onClose, embedded = false }: WebSessionManagerProps) {
@@ -50,6 +54,8 @@ export function WebSessionManager({ onClose, embedded = false }: WebSessionManag
     facebook: sessions.facebook.connected ? sessions.facebook.handle : '',
     tiktok: sessions.tiktok.connected ? sessions.tiktok.handle : '',
     x: sessions.x.connected ? sessions.x.handle : '',
+    gmail: sessions.gmail.connected ? sessions.gmail.handle : '',
+    youtube: sessions.youtube.connected ? sessions.youtube.handle : '',
   }));
   const [testRecipients, setTestRecipients] = useState<Record<PlatformType, string>>(() => ({
     whatsapp: '',
@@ -57,6 +63,8 @@ export function WebSessionManager({ onClose, embedded = false }: WebSessionManag
     facebook: '',
     tiktok: '',
     x: '',
+    gmail: '',
+    youtube: '',
   }));
   const [busyPlatform, setBusyPlatform] = useState<PlatformType | null>(null);
   const [testNotice, setTestNotice] = useState<Partial<Record<PlatformType, string>>>({});
@@ -156,7 +164,7 @@ export function WebSessionManager({ onClose, embedded = false }: WebSessionManag
           <div className="flex items-center gap-2">
             <Globe {...iconProps} className="text-fg-2" />
             <h3 className="text-sm font-medium text-fg">
-              Embedded personal web sessions ({connectedCount}/5 active)
+              Embedded personal web sessions ({connectedCount}/{PLATFORMS.length} active)
             </h3>
           </div>
           <p className="text-xs text-fg-2">

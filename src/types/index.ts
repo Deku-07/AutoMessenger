@@ -1,4 +1,11 @@
-export type PlatformType = 'whatsapp' | 'instagram' | 'facebook' | 'tiktok' | 'x';
+export type PlatformType =
+  | 'whatsapp'
+  | 'instagram'
+  | 'facebook'
+  | 'tiktok'
+  | 'x'
+  | 'gmail'
+  | 'youtube';
 export type ScheduleMode = 'SPECIFIC_TIME' | 'INTERVAL' | 'BURST_N';
 export type JobStatus = 'SCHEDULED' | 'RUNNING' | 'RETRYING' | 'COMPLETED' | 'PAUSED' | 'FAILED';
 export type ConnectionVerifyStatus = 'CONNECTED' | 'INVALID_TOKEN' | 'MOCK_ACTIVE';
@@ -42,8 +49,26 @@ export type SequenceVariable =
       mode: 'cycle' | 'clamp'; // 'cycle' repeats the list, 'clamp' stays on last item
     };
 
+export interface ChannelWatcher {
+  id: string;
+  channelHandleOrId: string;    // e.g. "@mkbhd" or "UCBJycsmduP0T55RkBJJ43DQ"
+  channelTitle: string;
+  channelId?: string;           // Resolved UC... channel ID
+  avatarUrl?: string;           // Channel avatar or preview thumbnail URL
+  commentTemplate: string;      // Spintax supported: "{Great video!|Loved this breakdown!} {title}"
+  enabled: boolean;
+  delaySeconds: number;         // Jitter delay (e.g. 15-45s) after upload
+  lastSeenVideoId?: string;
+  lastSeenVideoTitle?: string;
+  lastCheckedAt?: number;
+  commentedVideoIds: string[];  // History deduplication
+  pollIntervalMinutes: number;  // Default 1m or 2m
+}
+
 export interface ScheduledJob {
   id: string;
+  watcherId?: string;            // Optional ChannelWatcher ID that triggered this auto-comment
+  videoTitle?: string;           // Optional YouTube video title metadata
   sequenceId?: string;           // Shared UUID linking multi-step drip jobs
   stepIndex?: number;            // 1-based step position in a drip sequence
   totalSteps?: number;           // Total steps in the drip sequence
@@ -51,6 +76,7 @@ export interface ScheduledJob {
   accountId?: string;            // Specific PlatformAccount UUID or 'ROTATE_ALL'
   accountLabel?: string;         // Display label of pinned account or 'Rotate all'
   recipient: string;
+  subject?: string;
   message: string;
   mode: ScheduleMode;
   targetTimestamp: number;       // Exact epoch ms (e.g., Dec 26 2026 00:00:00)
@@ -73,6 +99,9 @@ export type JobDraft = Pick<
   ScheduledJob,
   'platform' | 'recipient' | 'message' | 'mode' | 'targetTimestamp' | 'intervalMinutes' | 'maxRepeats'
 > & {
+  subject?: string;
+  watcherId?: string;
+  videoTitle?: string;
   jitterPercent?: number;
   timeWindow?: TimeWindowConfig;
   sequenceVariables?: SequenceVariable[];
@@ -113,6 +142,8 @@ export interface ProxySettingsMap {
   facebook: PlatformProxyConfig;
   tiktok: PlatformProxyConfig;
   x: PlatformProxyConfig;
+  gmail: PlatformProxyConfig;
+  youtube: PlatformProxyConfig;
 }
 
 export interface WebSessionRecord {
@@ -138,6 +169,7 @@ export interface InboundReply {
 }
 
 export interface SendDispatchOptions {
+  subject?: string;
   checkReplyBeforeSend?: boolean;
   jobCreatedAt?: number;
   hasSentPriorRun?: boolean;
@@ -205,12 +237,30 @@ export interface XCredentials {
   pkceAccessToken?: string;
 }
 
+export interface GmailCredentials {
+  authMode?: 'GMAIL_API' | 'WEB_SESSION';
+  emailAddress: string;
+  accessToken: string;
+  personalEmail?: string;
+  sessionToken?: string;
+}
+
+export interface YouTubeCredentials {
+  authMode?: 'YOUTUBE_API' | 'WEB_SESSION';
+  channelHandle: string;
+  accessToken: string;
+  personalHandle?: string;
+  sessionToken?: string;
+}
+
 export interface PlatformCredentialsMap {
   whatsapp: WhatsAppCredentials;
   instagram: InstagramCredentials;
   facebook: FacebookCredentials;
   tiktok: TikTokCredentials;
   x: XCredentials;
+  gmail: GmailCredentials;
+  youtube: YouTubeCredentials;
 }
 
 export interface PlatformAccount<T = unknown> {

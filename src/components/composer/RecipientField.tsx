@@ -1,4 +1,4 @@
-import { AtSign, Hash, Phone, Upload, Users } from 'lucide-react';
+import { AtSign, Hash, Mail, Phone, Upload, Users, Video } from 'lucide-react';
 import { useMemo, useRef, useState } from 'react';
 import { AdapterRegistry } from '../../core/adapters/PlatformAdapters';
 import { useGSAPAnimation } from '../../core/hooks/useGSAPAnimation';
@@ -28,7 +28,7 @@ function extractRecipientsFromFileText(text: string): string {
   for (let i = 0; i < lines.length; i++) {
     const cols = splitCsvLine(lines[i]!);
     const first = (cols[0] ?? '').trim();
-    if (i === 0 && /^(recipient|phone|handle)$/i.test(first)) continue;
+    if (i === 0 && /^(recipient|phone|handle|email)$/i.test(first)) continue;
     if (first) extracted.push(first);
   }
   return extracted.join('\n');
@@ -60,7 +60,15 @@ export function RecipientField({
   );
 
   const Icon =
-    platform === 'whatsapp' ? Phone : platform === 'facebook' && /^\d/.test(trimmed) ? Hash : AtSign;
+    platform === 'whatsapp'
+      ? Phone
+      : platform === 'gmail'
+        ? Mail
+        : platform === 'youtube'
+          ? Video
+          : platform === 'facebook' && /^\d/.test(trimmed)
+            ? Hash
+            : AtSign;
 
   const handleDropFile = async (file: File | undefined) => {
     if (!file) return;
