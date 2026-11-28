@@ -24,10 +24,26 @@ interface TauriInternals {
   invoke: <T = unknown>(cmd: string, args?: Record<string, unknown>) => Promise<T>;
 }
 
-export const getTauriBridge = (): TauriInternals | null =>
-  typeof window !== 'undefined'
-    ? ((window as unknown as { __TAURI_INTERNALS__?: TauriInternals }).__TAURI_INTERNALS__ ?? null)
-    : null;
+export const getTauriBridge = (): TauriInternals | null => {
+  if (typeof window === 'undefined') return null;
+  const win = window as unknown as {
+    __TAURI_INTERNALS__?: { invoke?: TauriInternals['invoke'] };
+    __TAURI__?: {
+      core?: { invoke?: TauriInternals['invoke'] };
+      invoke?: TauriInternals['invoke'];
+    };
+  };
+  if (typeof win.__TAURI_INTERNALS__?.invoke === 'function') {
+    return { invoke: win.__TAURI_INTERNALS__.invoke };
+  }
+  if (typeof win.__TAURI__?.core?.invoke === 'function') {
+    return { invoke: win.__TAURI__.core.invoke };
+  }
+  if (typeof win.__TAURI__?.invoke === 'function') {
+    return { invoke: win.__TAURI__.invoke };
+  }
+  return null;
+};
 
 export const isTauriDesktop = (): boolean => getTauriBridge() !== null;
 
@@ -154,10 +170,26 @@ export const WebSessionStore = {
     }
     return sessionStore[platform].connected;
   },
+
+  async closeLoginWindow(platform: PlatformType): Promise<boolean> {
+    return BrowserBridge.closeSessionWindow(platform);
+  },
 };
 
 export const BrowserBridge = {
   getToasts: (): BridgeToast[] => toasts,
+
+  async closeSessionWindow(platform: PlatformType): Promise<boolean> {
+    const tauri = getTauriBridge();
+    if (tauri) {
+      try {
+        return await tauri.invoke<boolean>('close_platform_session', { platform });
+      } catch {
+        return false;
+      }
+    }
+    return false;
+  },
 
   dismissToast(id: string): void {
     toasts = toasts.filter((t) => t.id !== id);

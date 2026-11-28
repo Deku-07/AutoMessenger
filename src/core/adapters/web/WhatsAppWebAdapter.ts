@@ -27,10 +27,19 @@ export class WhatsAppWebAdapter implements IMessengerAdapter {
         composerSelectors: [
           'footer div[contenteditable="true"][role="textbox"]',
           'footer div[contenteditable="true"]',
+          'div[contenteditable="true"][data-tab="10"]',
+          'div[contenteditable="true"][data-tab="6"]',
+          'div[role="textbox"][contenteditable="true"]',
+          '[data-testid="conversation-compose-box-input"]',
         ],
         sendButtonSelectors: [
           'span[data-icon="send"]',
           'button[aria-label="Send"]',
+          '[data-testid="send"]',
+          '[data-icon="send"]',
+          'button[data-tab="11"]',
+          'footer button:has(span[data-icon="send"])',
+          'footer button',
         ],
         deliveryConfirmSelectors: [
           'span[data-icon="msg-dblcheck"]',

@@ -126,6 +126,11 @@ export function WebSessionManager({ onClose, embedded = false }: WebSessionManag
     setTestNotice((prev) => ({ ...prev, [platform]: 'Session cleared' }));
   };
 
+  const handleCloseLoginWindow = async (platform: PlatformType) => {
+    await WebSessionStore.closeLoginWindow(platform);
+    setTestNotice((prev) => ({ ...prev, [platform]: 'Login window closed' }));
+  };
+
   const connectedCount = PLATFORMS.filter((p) => sessions[p].connected).length;
 
   const content = (
@@ -158,7 +163,16 @@ export function WebSessionManager({ onClose, embedded = false }: WebSessionManag
         )}
       </div>
 
-      {!desktopRuntime && (
+      {desktopRuntime ? (
+        <div className="neu-inset shadow-neu-inset flex flex-wrap items-center justify-between gap-2.5 px-3.5 py-2.5 text-xs text-fg-2">
+          <div className="flex items-center gap-2">
+            <span className="h-2 w-2 rounded-full bg-emerald-400 animate-pulse" />
+            <span className="font-medium text-fg">Desktop Engine Active</span>
+            <span className="text-fg-3">· 100% hands-free background automation enabled</span>
+          </div>
+          <span className="font-mono text-[11px] text-fg-3">Tauri Native Bridge</span>
+        </div>
+      ) : (
         <div className="neu-inset shadow-neu-inset flex items-start gap-2.5 px-3.5 py-2.5 text-xs text-fg-2">
           <Sparkles {...iconProps} className="mt-0.5 shrink-0 text-fg-3" />
           <span>
@@ -185,9 +199,16 @@ export function WebSessionManager({ onClose, embedded = false }: WebSessionManag
                 <div className="flex items-center gap-2">
                   <span className="platform-dot" />
                   <span className="text-xs font-medium text-fg">{PLATFORM_LABELS[p]}</span>
-                  <span className="font-mono text-[11px] text-fg-3">
-                    ({new URL(PLATFORM_WEB_PORTALS[p]).host})
-                  </span>
+                  <a
+                    href={PLATFORM_WEB_PORTALS[p]}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1 font-mono text-[11px] text-fg-3 hover:text-fg"
+                    title={`Open ${PLATFORM_LABELS[p]} in default browser`}
+                  >
+                    <span>({new URL(PLATFORM_WEB_PORTALS[p]).host})</span>
+                    <ExternalLink size={10} strokeWidth={1.5} />
+                  </a>
                 </div>
 
                 <span className="flex items-center gap-1.5 font-mono text-[11px]">
@@ -216,7 +237,11 @@ export function WebSessionManager({ onClose, embedded = false }: WebSessionManag
                   type="text"
                   value={testRecipients[p]}
                   onChange={(e) => setTestRecipients((prev) => ({ ...prev, [p]: e.target.value }))}
-                  placeholder={`Send to (default: ${QUICK_TEST_TARGETS[p]})`}
+                  placeholder={
+                    p === 'whatsapp'
+                      ? 'Recipient phone (e.g. +14155550123)'
+                      : `Send to (default: ${QUICK_TEST_TARGETS[p]})`
+                  }
                   aria-label={`${PLATFORM_LABELS[p]} test recipient`}
                   className="h-8 rounded-lg border border-hairline bg-obsidian/55 px-2.5 font-mono text-xs text-fg outline-none placeholder:text-fg-3"
                 />
@@ -236,6 +261,21 @@ export function WebSessionManager({ onClose, embedded = false }: WebSessionManag
                     {sess.connected ? <Check {...iconProps} /> : <LogIn {...iconProps} />}
                     <span>{sess.connected ? 'Re-open web login' : 'Open web login'}</span>
                   </button>
+
+                  {desktopRuntime && (
+                    <button
+                      type="button"
+                      disabled={isBusy}
+                      onClick={(e) => {
+                        bouncePress(e.currentTarget);
+                        void handleCloseLoginWindow(p);
+                      }}
+                      className="neu-btn h-8 px-2 text-xs text-fg-3"
+                      title="Close active session window"
+                    >
+                      <span>Close window</span>
+                    </button>
+                  )}
 
                   <button
                     type="button"

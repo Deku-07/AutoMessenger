@@ -220,6 +220,7 @@ pub fn run() {
             set_autostart,
             get_autostart,
             session::open_platform_login,
+            session::close_platform_session,
             session::check_session_status,
             session::dispatch_dom_message
         ]);
@@ -232,8 +233,10 @@ pub fn run() {
         ))
         .on_window_event(|window, event| {
             if let WindowEvent::CloseRequested { api, .. } = event {
-                api.prevent_close();
-                let _ = window.hide();
+                if window.label() == "main" {
+                    api.prevent_close();
+                    let _ = window.hide();
+                }
             }
         });
 
