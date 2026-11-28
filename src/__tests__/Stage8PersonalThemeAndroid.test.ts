@@ -98,7 +98,7 @@ describe('ThemeEngine, Personal Account Logins & Android Target', () => {
   });
 
   it('verifies Tauri v2 Android mobile entry point and AndroidManifest permissions', () => {
-    const root = 'C:/Users/DEKU/Documents/Apps/AutoMessenger';
+    const root = process.cwd();
     const cargo = readFileSync(`${root}/src-tauri/Cargo.toml`).toString('utf8');
     expect(cargo).toContain('crate-type = ["staticlib", "cdylib", "rlib"]');
 

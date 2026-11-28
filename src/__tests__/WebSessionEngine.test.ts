@@ -210,7 +210,7 @@ describe('Stage 9: Zero-API Embedded Browser Sessions, DOM Automation & Web Brid
   });
 
   it('verifies Tauri v2 session.rs multi-webview controller commands are registered in lib.rs', () => {
-    const root = 'C:/Users/DEKU/Documents/Apps/AutoMessenger';
+    const root = process.cwd();
     const sessionPath = `${root}/src-tauri/src/session.rs`;
     expect(existsSync(sessionPath)).toBe(true);
     const sessionRs = readFileSync(sessionPath).toString('utf8');

@@ -11,7 +11,7 @@ const { resolve } = (await import(/* @vite-ignore */ pathMod)) as {
 };
 
 describe('Stage 7: Tauri Icon Asset Suite & Desktop PWA Manifest', () => {
-  const root = 'C:/Users/DEKU/Documents/Apps/AutoMessenger';
+  const root = process.cwd();
 
   it('verifies all multi-resolution Tauri icons and tauri.conf.json bundle paths exist', () => {
     const requiredIcons = [
