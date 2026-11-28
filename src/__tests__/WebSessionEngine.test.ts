@@ -24,9 +24,12 @@ const {
   setDemoMode,
   setEngineMode,
 } = await import('../core/adapters/PlatformAdapters.ts');
-const { BrowserBridge, WebSessionStore, buildDeepLinkUrl } = await import(
-  '../core/adapters/web/BrowserBridge.ts'
-);
+const {
+  BrowserBridge,
+  PLATFORM_WEB_PORTALS,
+  WebSessionStore,
+  buildDeepLinkUrl,
+} = await import('../core/adapters/web/BrowserBridge.ts');
 const { buildWebviewDomScript, executeDomDispatchOnDocument } = await import(
   '../core/adapters/web/domScripts.ts'
 );
@@ -210,21 +213,40 @@ describe('Stage 9: Zero-API Embedded Browser Sessions, DOM Automation & Web Brid
   });
 
   it('verifies Tauri v2 session.rs multi-webview controller commands are registered in lib.rs', () => {
+    expect(PLATFORM_WEB_PORTALS).toEqual({
+      whatsapp: 'https://web.whatsapp.com',
+      instagram: 'https://www.instagram.com/accounts/login/',
+      facebook: 'https://www.messenger.com/login/',
+      tiktok: 'https://www.tiktok.com/login',
+      x: 'https://x.com/i/flow/login',
+    });
+
     const root = process.cwd();
+    const mainRs = readFileSync(`${root}/src-tauri/src/main.rs`).toString('utf8');
+    expect(mainRs).toContain('WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS');
+    expect(mainRs).toContain('--disable-gpu-compositing');
+
+    const cargoToml = readFileSync(`${root}/src-tauri/Cargo.toml`).toString('utf8');
+    expect(cargoToml).toContain('"devtools"');
+
     const sessionPath = `${root}/src-tauri/src/session.rs`;
     expect(existsSync(sessionPath)).toBe(true);
     const sessionRs = readFileSync(sessionPath).toString('utf8');
-    expect(sessionRs).toContain('fn open_platform_login');
-    expect(sessionRs).toContain('fn close_platform_session');
-    expect(sessionRs).toContain('fn check_session_status');
-    expect(sessionRs).toContain('fn dispatch_dom_message');
+    expect(sessionRs).toContain('pub async fn open_platform_login');
+    expect(sessionRs).toContain('pub async fn close_platform_session');
+    expect(sessionRs).toContain('pub async fn check_session_status');
+    expect(sessionRs).toContain('pub async fn dispatch_dom_message');
+    expect(sessionRs).toContain('pub async fn open_external_browser');
     expect(sessionRs).toContain('CHROME_USER_AGENT');
-    expect(sessionRs).toContain('devtools');
+    expect(sessionRs).toContain('devtools(true)');
+    expect(sessionRs).not.toContain('data_directory');
 
     const libRs = readFileSync(`${root}/src-tauri/src/lib.rs`).toString('utf8');
     expect(libRs).toContain('session::open_platform_login');
     expect(libRs).toContain('session::close_platform_session');
     expect(libRs).toContain('session::check_session_status');
     expect(libRs).toContain('session::dispatch_dom_message');
+    expect(libRs).toContain('session::open_external_browser');
+    expect(libRs).toContain('window.label() == "main"');
   });
 });

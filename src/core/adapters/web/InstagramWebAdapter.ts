@@ -20,10 +20,13 @@ export class InstagramWebAdapter implements IMessengerAdapter {
 
   buildDomSpec(recipient: string, message: string): { url: string; spec: DomAutomationSpec } {
     const target = recipient.trim().replace(/^@/, '');
+    const isNumericThread = /^\d{5,25}$/.test(target);
     return {
-      url: target && target !== 'studio_test'
-        ? `https://www.instagram.com/${encodeURIComponent(target)}/`
-        : 'https://www.instagram.com/direct/inbox/',
+      url: isNumericThread
+        ? `https://www.instagram.com/direct/t/${target}/`
+        : target && target !== 'studio_test'
+          ? `https://www.instagram.com/${encodeURIComponent(target)}/`
+          : 'https://www.instagram.com/direct/inbox/',
       spec: {
         composerSelectors: [
           'div[role="textbox"][contenteditable="true"]',
@@ -31,8 +34,10 @@ export class InstagramWebAdapter implements IMessengerAdapter {
         ],
         sendButtonSelectors: [
           'div[role="button"][tabindex="0"]:has(svg[aria-label="Send"])',
+          'div[role="button"]:has(svg[aria-label="Send"])',
           'button[type="submit"]',
         ],
+        preComposerClickText: isNumericThread ? undefined : 'Message',
         message,
       },
     };

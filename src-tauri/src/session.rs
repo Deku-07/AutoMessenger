@@ -1,7 +1,9 @@
 use tauri::AppHandle;
 
 #[cfg(desktop)]
-use tauri::{Manager, WebviewUrl, WebviewWindowBuilder};
+use std::time::Duration;
+#[cfg(desktop)]
+use tauri::{webview::Color, Manager, WebviewUrl, WebviewWindowBuilder};
 
 #[cfg(desktop)]
 const CHROME_USER_AGENT: &str =
@@ -19,28 +21,50 @@ fn portal_url(platform: &str) -> Result<(&'static str, &'static str), String> {
     }
 }
 
+#[cfg(desktop)]
+fn destroy_existing_session_window(app: &AppHandle, label: &str) {
+    if let Some(existing) = app.get_webview_window(label) {
+        if existing.destroy().is_err() {
+            let _ = existing.close();
+        }
+        for _ in 0..25 {
+            if app.get_webview_window(label).is_none() {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
+}
+
 #[tauri::command]
 pub async fn open_platform_login(app: AppHandle, platform: String) -> Result<String, String> {
     #[cfg(desktop)]
     {
         let (title, url_str) = portal_url(&platform)?;
         let label = format!("session-{}", platform);
-
-        if let Some(existing) = app.get_webview_window(&label) {
-            let _ = existing.close();
-        }
-
         let parsed_url = tauri::Url::parse(url_str).map_err(|e| e.to_string())?;
 
-        let _window = WebviewWindowBuilder::new(&app, &label, WebviewUrl::External(parsed_url))
-            .title(format!("Auto Messenger · {} Login", title))
-            .inner_size(1060.0, 760.0)
-            .user_agent(CHROME_USER_AGENT)
-            .devtools(true)
-            .build()
-            .map_err(|e| e.to_string())?;
+        tauri::async_runtime::spawn_blocking(move || {
+            destroy_existing_session_window(&app, &label);
 
-        return Ok(label);
+            let window = WebviewWindowBuilder::new(&app, &label, WebviewUrl::External(parsed_url))
+                .title(format!("Auto Messenger · {} Login", title))
+                .inner_size(1060.0, 760.0)
+                .min_inner_size(720.0, 520.0)
+                .center()
+                .focused(true)
+                .background_color(Color(12, 16, 23, 255))
+                .user_agent(CHROME_USER_AGENT)
+                .devtools(true)
+                .build()
+                .map_err(|e| e.to_string())?;
+
+            let _ = window.show();
+            let _ = window.set_focus();
+            Ok::<String, String>(label)
+        })
+        .await
+        .map_err(|e| e.to_string())?
     }
     #[cfg(not(desktop))]
     {
@@ -54,11 +78,15 @@ pub async fn close_platform_session(app: AppHandle, platform: String) -> Result<
     #[cfg(desktop)]
     {
         let label = format!("session-{}", platform);
-        if let Some(win) = app.get_webview_window(&label) {
-            let _ = win.close();
-            return Ok(true);
-        }
-        Ok(false)
+        tauri::async_runtime::spawn_blocking(move || {
+            if app.get_webview_window(&label).is_some() {
+                destroy_existing_session_window(&app, &label);
+                return Ok(true);
+            }
+            Ok(false)
+        })
+        .await
+        .map_err(|e| e.to_string())?
     }
     #[cfg(not(desktop))]
     {
@@ -102,46 +130,86 @@ pub async fn dispatch_dom_message(
 ) -> Result<String, String> {
     #[cfg(desktop)]
     {
-        let (_, fallback_url) = portal_url(&platform)?;
+        let (title, fallback_url) = portal_url(&platform)?;
         let label = format!("session-{}", platform);
         let nav_str = target_url.as_deref().unwrap_or(fallback_url);
         let parsed_url = tauri::Url::parse(nav_str).map_err(|e| e.to_string())?;
-
-        let window = if let Some(existing) = app.get_webview_window(&label) {
-            let _ = existing.navigate(parsed_url);
-            let _ = existing.show();
-            let _ = existing.unminimize();
-            existing
-        } else {
-            WebviewWindowBuilder::new(&app, &label, WebviewUrl::External(parsed_url))
-                .title(format!("Auto Messenger · {} Session", platform))
-                .inner_size(1060.0, 760.0)
-                .user_agent(CHROME_USER_AGENT)
-                .devtools(true)
-                .build()
-                .map_err(|e| e.to_string())?
-        };
-
         let _ = (&recipient, &message);
-        if let Some(js) = script {
-            if !js.trim().is_empty() {
-                let win = window.clone();
-                std::thread::spawn(move || {
-                    std::thread::sleep(std::time::Duration::from_millis(2200));
-                    let _ = win.eval(&js);
-                });
-            }
-        }
 
-        let ts = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map(|d| d.as_millis())
-            .unwrap_or(0);
-        return Ok(format!("web_{}_{}", platform, ts));
+        tauri::async_runtime::spawn_blocking(move || {
+            let window = if let Some(existing) = app.get_webview_window(&label) {
+                let _ = existing.navigate(parsed_url);
+                let _ = existing.unminimize();
+                let _ = existing.show();
+                existing
+            } else {
+                WebviewWindowBuilder::new(&app, &label, WebviewUrl::External(parsed_url))
+                    .title(format!("Auto Messenger · {} Session", title))
+                    .inner_size(1060.0, 760.0)
+                    .min_inner_size(720.0, 520.0)
+                    .center()
+                    .background_color(Color(12, 16, 23, 255))
+                    .user_agent(CHROME_USER_AGENT)
+                    .devtools(true)
+                    .build()
+                    .map_err(|e| e.to_string())?
+            };
+
+            if let Some(js) = script {
+                if !js.trim().is_empty() {
+                    let win = window.clone();
+                    std::thread::spawn(move || {
+                        std::thread::sleep(Duration::from_millis(2500));
+                        let _ = win.eval(&js);
+                    });
+                }
+            }
+
+            let ts = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_millis())
+                .unwrap_or(0);
+            Ok::<String, String>(format!("web_{}_{}", platform, ts))
+        })
+        .await
+        .map_err(|e| e.to_string())?
     }
     #[cfg(not(desktop))]
     {
         let _ = (app, recipient, message, target_url, script);
         Err(format!("Desktop WebView required for {}", platform))
     }
+}
+
+#[tauri::command]
+pub async fn open_external_browser(url: String) -> Result<(), String> {
+    let parsed = tauri::Url::parse(&url).map_err(|e| e.to_string())?;
+    let scheme = parsed.scheme();
+    if scheme != "https" && scheme != "http" {
+        return Err("Only http and https URLs are permitted".to_string());
+    }
+
+    #[cfg(target_os = "windows")]
+    {
+        std::process::Command::new("rundll32")
+            .args(["url.dll,FileProtocolHandler", parsed.as_str()])
+            .spawn()
+            .map_err(|e| e.to_string())?;
+    }
+    #[cfg(target_os = "macos")]
+    {
+        std::process::Command::new("open")
+            .arg(parsed.as_str())
+            .spawn()
+            .map_err(|e| e.to_string())?;
+    }
+    #[cfg(all(unix, not(target_os = "macos"), not(target_os = "android"), not(target_os = "ios")))]
+    {
+        std::process::Command::new("xdg-open")
+            .arg(parsed.as_str())
+            .spawn()
+            .map_err(|e| e.to_string())?;
+    }
+
+    Ok(())
 }

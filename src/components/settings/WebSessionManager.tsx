@@ -9,6 +9,7 @@ import {
   setEngineMode,
 } from '../../core/adapters/PlatformAdapters';
 import {
+  BrowserBridge,
   PLATFORM_WEB_PORTALS,
   WebSessionStore,
   isTauriDesktop,
@@ -88,8 +89,13 @@ export function WebSessionManager({ onClose, embedded = false }: WebSessionManag
       setTestNotice((prev) => ({
         ...prev,
         [platform]: desktopRuntime
-          ? 'Persistent WebView opened · session cookies saved locally'
+          ? 'Persistent WebView opened · session cookies saved in %LOCALAPPDATA%'
           : `Opened ${new URL(PLATFORM_WEB_PORTALS[platform]).host} · session marked active`,
+      }));
+    } catch (err) {
+      setTestNotice((prev) => ({
+        ...prev,
+        [platform]: `Unable to open session window: ${err instanceof Error ? err.message : String(err)}`,
       }));
     } finally {
       setBusyPlatform(null);
@@ -127,8 +133,18 @@ export function WebSessionManager({ onClose, embedded = false }: WebSessionManag
   };
 
   const handleCloseLoginWindow = async (platform: PlatformType) => {
-    await WebSessionStore.closeLoginWindow(platform);
-    setTestNotice((prev) => ({ ...prev, [platform]: 'Login window closed' }));
+    try {
+      const closed = await WebSessionStore.closeLoginWindow(platform);
+      setTestNotice((prev) => ({
+        ...prev,
+        [platform]: closed ? 'Session window closed cleanly' : 'No active window open for this platform',
+      }));
+    } catch (err) {
+      setTestNotice((prev) => ({
+        ...prev,
+        [platform]: `Close error: ${err instanceof Error ? err.message : String(err)}`,
+      }));
+    }
   };
 
   const connectedCount = PLATFORMS.filter((p) => sessions[p].connected).length;
@@ -199,16 +215,19 @@ export function WebSessionManager({ onClose, embedded = false }: WebSessionManag
                 <div className="flex items-center gap-2">
                   <span className="platform-dot" />
                   <span className="text-xs font-medium text-fg">{PLATFORM_LABELS[p]}</span>
-                  <a
-                    href={PLATFORM_WEB_PORTALS[p]}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex items-center gap-1 font-mono text-[11px] text-fg-3 hover:text-fg"
-                    title={`Open ${PLATFORM_LABELS[p]} in default browser`}
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      bouncePress(e.currentTarget);
+                      void BrowserBridge.openExternalUrl(PLATFORM_WEB_PORTALS[p]);
+                    }}
+                    className="inline-flex items-center gap-1 font-mono text-[11px] text-fg-3 transition-colors hover:text-fg"
+                    title={`Open ${PLATFORM_LABELS[p]} in default browser (Chrome/Brave/Edge)`}
+                    aria-label={`Open ${PLATFORM_LABELS[p]} in default browser`}
                   >
                     <span>({new URL(PLATFORM_WEB_PORTALS[p]).host})</span>
-                    <ExternalLink size={10} strokeWidth={1.5} />
-                  </a>
+                    <ExternalLink size={12} strokeWidth={1.5} />
+                  </button>
                 </div>
 
                 <span className="flex items-center gap-1.5 font-mono text-[11px]">

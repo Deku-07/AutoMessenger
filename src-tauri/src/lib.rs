@@ -222,7 +222,8 @@ pub fn run() {
             session::open_platform_login,
             session::close_platform_session,
             session::check_session_status,
-            session::dispatch_dom_message
+            session::dispatch_dom_message,
+            session::open_external_browser
         ]);
 
     #[cfg(desktop)]
@@ -281,7 +282,12 @@ pub fn run() {
                         "pause_all" => {
                             let _ = app.emit("tray://pause-all", ());
                         }
-                        "exit" => app.exit(0),
+                        "exit" => {
+                            for (_, win) in app.webview_windows() {
+                                let _ = win.destroy();
+                            }
+                            app.exit(0);
+                        }
                         _ => {}
                     })
                     .on_tray_icon_event(|tray, event| {

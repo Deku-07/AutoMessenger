@@ -34,12 +34,13 @@ export class WhatsAppWebAdapter implements IMessengerAdapter {
         ],
         sendButtonSelectors: [
           'span[data-icon="send"]',
+          'span[data-icon="wds-ic-send-filled"]',
           'button[aria-label="Send"]',
           '[data-testid="send"]',
           '[data-icon="send"]',
           'button[data-tab="11"]',
           'footer button:has(span[data-icon="send"])',
-          'footer button',
+          'footer button:has(span[data-icon="wds-ic-send-filled"])',
         ],
         deliveryConfirmSelectors: [
           'span[data-icon="msg-dblcheck"]',

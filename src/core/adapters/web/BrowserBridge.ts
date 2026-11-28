@@ -33,14 +33,14 @@ export const getTauriBridge = (): TauriInternals | null => {
       invoke?: TauriInternals['invoke'];
     };
   };
-  if (typeof win.__TAURI_INTERNALS__?.invoke === 'function') {
-    return { invoke: win.__TAURI_INTERNALS__.invoke };
-  }
   if (typeof win.__TAURI__?.core?.invoke === 'function') {
-    return { invoke: win.__TAURI__.core.invoke };
+    return { invoke: win.__TAURI__.core.invoke.bind(win.__TAURI__.core) };
+  }
+  if (typeof win.__TAURI_INTERNALS__?.invoke === 'function') {
+    return { invoke: win.__TAURI_INTERNALS__.invoke.bind(win.__TAURI_INTERNALS__) };
   }
   if (typeof win.__TAURI__?.invoke === 'function') {
-    return { invoke: win.__TAURI__.invoke };
+    return { invoke: win.__TAURI__.invoke.bind(win.__TAURI__) };
   }
   return null;
 };
@@ -178,6 +178,21 @@ export const WebSessionStore = {
 
 export const BrowserBridge = {
   getToasts: (): BridgeToast[] => toasts,
+
+  async openExternalUrl(url: string): Promise<void> {
+    const tauri = getTauriBridge();
+    if (tauri) {
+      try {
+        await tauri.invoke('open_external_browser', { url });
+        return;
+      } catch {
+        // fall through to window.open
+      }
+    }
+    if (typeof window !== 'undefined' && typeof window.open === 'function') {
+      window.open(url, '_blank', 'noopener,noreferrer');
+    }
+  },
 
   async closeSessionWindow(platform: PlatformType): Promise<boolean> {
     const tauri = getTauriBridge();

@@ -2,6 +2,7 @@ export interface DomAutomationSpec {
   composerSelectors: string[];
   sendButtonSelectors: string[];
   deliveryConfirmSelectors?: string[];
+  preComposerClickText?: string;
   message: string;
   skipTextInjection?: boolean; // e.g. WhatsApp Web pre-populates via ?text= URL param
 }
@@ -95,14 +96,32 @@ export function buildWebviewDomScript(spec: DomAutomationSpec): string {
 
     let composer = null;
     let sendBtn = null;
+    let clickedPre = false;
     for (let attempt = 0; attempt < 60; attempt++) {
       composer = find(spec.composerSelectors);
       sendBtn = find(spec.sendButtonSelectors);
-      if (composer || sendBtn) break;
+      if (spec.skipTextInjection) {
+        if (sendBtn) break;
+        if (composer && attempt >= 6) break;
+      } else if (composer || sendBtn) {
+        break;
+      }
+      if (!composer && !clickedPre && spec.preComposerClickText && attempt >= 4) {
+        const candidates = document.querySelectorAll('div[role="button"], button');
+        for (const c of candidates) {
+          if ((c.textContent || '').trim() === spec.preComposerClickText) {
+            c.click();
+            clickedPre = true;
+            break;
+          }
+        }
+      }
       await sleep(500);
     }
 
-    if (composer && !spec.skipTextInjection) {
+    const needsTextInjection =
+      composer && (!spec.skipTextInjection || (!sendBtn && !(composer.textContent || '').trim()));
+    if (needsTextInjection) {
       composer.focus();
       composer.dispatchEvent(new InputEvent('beforeinput', { bubbles: true, cancelable: true, inputType: 'insertText', data: spec.message }));
       if (typeof document.execCommand === 'function') {
@@ -112,7 +131,7 @@ export function buildWebviewDomScript(spec: DomAutomationSpec): string {
         composer.textContent = spec.message;
       }
       composer.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertText', data: spec.message }));
-      await sleep(180);
+      await sleep(220);
       sendBtn = find(spec.sendButtonSelectors);
     }
 
